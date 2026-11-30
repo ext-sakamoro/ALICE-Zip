@@ -17,7 +17,7 @@ crate-type = ["cdylib", "rlib"]
 # the core without std: the container reader needs only alloc, and the browser target has no OS entropy to give
 # the generators' rand (nothing here draws randomness)
 alice-zip = { path = "..", default-features = false }
-alice-sign = { git = "https://github.com/ext-sakamoro/ALICE-Sign", branch = "main", version = "0.1.0" }
+alice-sign = { git = "https://github.com/ext-sakamoro/ALICE-Sign", branch = "main", version = "0.2" }
 wasm-bindgen = "0.2"
 
 [dev-dependencies]

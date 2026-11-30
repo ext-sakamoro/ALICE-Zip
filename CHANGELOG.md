@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Security
+- 依存: `wasm/` の alice-sign の要求を 0.2 にして lock を更新し、curve25519-dalek 4.1.3 (RUSTSEC-2026-0620) を 5.1.0 にした
+- CI (ALICE-Law G11): `.github/shared-files-pin` と `.github/g11-table-pin` を ALICE-Law 101363e に上げ、共有の file と README の ALICE-Law の節をその版の bytes にした
 
 - **Breaking (libalice-enterprise):** license key の日付を chrono の `NaiveDate` から ALICE-Ephemeris の `time::CivilDate` に替え、chrono を依存から外した (週次の cargo-deny が RUSTSEC-2026-0543 = chrono の保守終了で失敗していた、deny.toml の ignore は足さない) `LicenseKey::generate` / `generate_with_features` の `expiry` と `expiry_date()` の型が `Option<CivilDate>` に変わる (`CivilDate::from_ymd(y, m, d)` で作る) key の文字列・checksum・試用期限・残り日数は替える前と同じ (`golden_tests` が chrono のままの commit で固定した key 4 件・拒否する key 4 件・期限 5 件・残り日数 5 件をそのまま通す) 期限の文字列は 8 桁の数字だけを読む (key の生成はいつも 8 桁を書く)
 - **Breaking (libalice-enterprise):** license key の日付の計算は panic せず `LicenseError::DateOutOfRange` を返す `LicenseKey::generate_trial` と `activate_trial` は `Result<String, LicenseError>`、`is_expired` は `Result<bool, LicenseError>`、`days_remaining` は `Result<Option<i64>, LicenseError>`、`license::global::activate_trial` は `Result<(), LicenseError>` を返す (以前は key を作れなかった時の error を捨てていた) 試用期限は暦の日数で足し、key が持てる年 (0..=9999) を外れると error `validate_license` は今日の日付を読めない時に false を返す 試用期限と残り日数の値は同じ (`golden_tests` がそのまま通る) 2 つの破壊的変更 (CivilDate への型替えとこの Result) で `alice-zip-enterprise` の版を 1.0.0 から 2.0.0 に上げた
