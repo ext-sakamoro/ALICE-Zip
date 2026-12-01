@@ -99,7 +99,8 @@ impl Opened {
 }
 
 /// Whether `signature` (64 bytes) is `public_key`'s (32 bytes) Ed25519 signature of `message`, by alice-sign's
-/// strict verification; a key or signature of another length is not.
+/// strict verification; a key or signature of another length is not, and neither are 32 bytes alice-sign refuses
+/// to read as a key (not on the curve, not the canonical encoding, or of small order).
 #[wasm_bindgen(js_name = verifyEd25519)]
 #[must_use]
 pub fn verify_ed25519(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
@@ -109,5 +110,6 @@ pub fn verify_ed25519(public_key: &[u8], message: &[u8], signature: &[u8]) -> bo
     ) else {
         return false;
     };
-    alice_sign::PublicKey(pk).verify_strict(message, &alice_sign::Signature(sig))
+    alice_sign::PublicKey::from_bytes(&pk)
+        .is_ok_and(|pk| pk.verify_strict(message, &alice_sign::Signature(sig)))
 }

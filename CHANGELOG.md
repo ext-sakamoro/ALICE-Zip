@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Security
+- 依存: `wasm/` の alice-sign を 0.3 (main 8103766) に上げた `verifyEd25519` は公開鍵を alice-sign の `PublicKey::from_bytes` で読み、曲線上にない・正規形でない・小さい位数の 32 bytes には false を返す (試験 `ed25519_refuses_keys_that_are_not_canonical_points_of_large_order`) 共有 file の pin を ALICE-Law c3adddd へ進め、`scripts/check_pipe_grep_q.py` とその試験は名前を bytes で受けて file system の符号化で復号する版になった
 - 依存: `wasm/` の alice-sign の要求を 0.2 にして lock を更新し、curve25519-dalek 4.1.3 (RUSTSEC-2026-0620) を 5.1.0 にした
 - CI (ALICE-Law G11): `.github/shared-files-pin` と `.github/g11-table-pin` を ALICE-Law 101363e に上げ、共有の file と README の ALICE-Law の節をその版の bytes にした
 

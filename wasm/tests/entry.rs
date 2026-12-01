@@ -122,3 +122,33 @@ fn ed25519_verifies_rfc_8032_test_1_strictly() {
     assert!(!verify_ed25519(&pk[..31], b"", &sig));
     assert!(!verify_ed25519(&pk, b"", &sig[..63]));
 }
+
+/// oracle: the curve's own encodings, not this crate's output. The identity point (small order) with the
+/// signature R = identity, S = 0 holds for every message under the cofactored equation, the identity written
+/// as y = p + 1 and the point y = p + 3 are not canonical encodings, and y = 2 has no x on the curve: none of
+/// these 32-byte strings is a key, so nothing verifies under them
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn ed25519_refuses_keys_that_are_not_canonical_points_of_large_order() {
+    let mut identity = [0u8; 32];
+    identity[0] = 1;
+    let mut forged = vec![0u8; 64];
+    forged[0] = 1;
+    let mut identity_p1 = [0xffu8; 32];
+    identity_p1[0] = 0xee;
+    identity_p1[31] = 0x7f;
+    let mut y_p3 = [0xffu8; 32];
+    y_p3[0] = 0xf0;
+    y_p3[31] = 0x7f;
+    let mut off_curve = [0u8; 32];
+    off_curve[0] = 2;
+    for (pk, what) in [
+        (identity, "small order"),
+        (identity_p1, "y = p + 1"),
+        (y_p3, "y = p + 3"),
+        (off_curve, "not on the curve"),
+    ] {
+        assert!(!verify_ed25519(&pk, b"", &forged), "{what}");
+        assert!(!verify_ed25519(&pk, b"any message", &forged), "{what}");
+    }
+}
