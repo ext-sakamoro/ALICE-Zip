@@ -190,11 +190,20 @@ jobs:
       - name: Feature-gated suites run on this OS
         run: |
           set -o pipefail
+          # (windows-latest's bash may have python but not python3)
+          py=$(command -v python3 || command -v python)
           for t in residual_container_oracle container_oracle container_known_tags; do
-            cargo test --features "$ALL_FEATURES" --test "$t" 2>&1 | tee "gated-$t.log"
+            "$py" scripts/tests_ran_evidence.py --step "gated-$RUNNER_OS-$t" -- cargo test --features "$ALL_FEATURES" --test "$t" 2>&1 | tee "gated-$t.log"
             sed 's/\x1b\[[0-9;]*m//g; s/\x1b(B//g' "gated-$t.log" | grep -E 'test result: ok\. [1-9][0-9]* passed'
           done
 
+      # what each wrapped test step ran (scripts/tests_ran_evidence.py): read by the tests-ran check
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: tests-ran-test-${{ matrix.os }}
+          path: tests-ran/
+          if-no-files-found: error
   wasm:
     name: wasm32-wasip1 (container, same bytes and identifiers)
     runs-on: ubuntu-latest
@@ -217,7 +226,7 @@ jobs:
         run: |
           set -o pipefail
           for t in container_oracle container_known_tags; do
-            cargo test --target wasm32-wasip1 --test "$t" 2>&1 | tee "wasm-$t.log"
+            python3 scripts/tests_ran_evidence.py --step "wasm-$t" -- cargo test --target wasm32-wasip1 --test "$t" 2>&1 | tee "wasm-$t.log"
             sed 's/\x1b\[[0-9;]*m//g; s/\x1b(B//g' "wasm-$t.log" | grep -E 'test result: ok\. [1-9][0-9]* passed'
           done
       # the goldens and the identifier read src/ and their expected digests: the tree is mounted
@@ -227,10 +236,17 @@ jobs:
           set -o pipefail
           export CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime --dir=$PWD::$PWD"
           for t in determinism_golden zip_semantics_id; do
-            cargo test --target wasm32-wasip1 --test "$t" 2>&1 | tee "wasm-$t.log"
+            python3 scripts/tests_ran_evidence.py --step "wasm-$t" -- cargo test --target wasm32-wasip1 --test "$t" 2>&1 | tee "wasm-$t.log"
             sed 's/\x1b\[[0-9;]*m//g; s/\x1b(B//g' "wasm-$t.log" | grep -E 'test result: ok\. [1-9][0-9]* passed'
           done
 
+      # what each wrapped test step ran (scripts/tests_ran_evidence.py): read by the tests-ran check
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: tests-ran-wasm32-wasip1
+          path: tests-ran/
+          if-no-files-found: error
   wasm-entry:
     name: Browser entry (wasm/, the same results on the host and in Node)
     runs-on: ubuntu-latest
@@ -275,8 +291,8 @@ jobs:
         run: |
           set -o pipefail
           count() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -E '^test result: ' | awk '{s += $4} END {print s + 0}'; }
-          cargo test --locked 2>&1 | tee host.log
-          cargo test --locked --target wasm32-unknown-unknown 2>&1 | tee node.log
+          python3 ../scripts/tests_ran_evidence.py --step host --out ../tests-ran -- cargo test --locked 2>&1 | tee host.log
+          python3 ../scripts/tests_ran_evidence.py --step node --out ../tests-ran -- cargo test --locked --target wasm32-unknown-unknown 2>&1 | tee node.log
           if cat host.log node.log | grep -E '^test result: ' | grep -vE '^test result: ok\. ' >/dev/null; then
             echo "::error::a test failed"
             exit 1
@@ -287,6 +303,13 @@ jobs:
             echo "::error::Node passed ${node}, the host ${host} (at least 5 expected)"
             exit 1
           fi
+      # what each wrapped test step ran (scripts/tests_ran_evidence.py): read by the tests-ran check
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: tests-ran-wasm-entry
+          path: tests-ran/
+          if-no-files-found: error
       - name: Release build for the page
         run: |
           cargo build --locked --release --target wasm32-unknown-unknown
@@ -339,6 +362,8 @@ jobs:
         run: python3 scripts/gen_clippy_canary_calls.py --check
       - name: Clippy canary (tests)
         run: python3 scripts/test_clippy_canary.py
+      - name: Tests of the test-evidence wrapper (scripts/tests_ran_evidence.py)
+        run: python3 scripts/test_tests_ran_evidence.py
       # the preflight mirror of law-readme-block.yml: its tests, then the check itself (the README
       # block must name the .github/shared-files-pin revision; law-readme-block.yml regenerates at the
       # revision the block names, so it cannot see a block left behind after a pin bump)
