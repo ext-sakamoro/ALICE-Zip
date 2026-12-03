@@ -9,9 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Changed
-- CI: 対にならなかった 3 種の試験 step (OS ごとの feature-gated suites / wasm32-wasip1 を wasmtime で走らせる step / host と Node の step) を `scripts/tests_ran_evidence.py` で包み、走った試験を step ごとの JSON (artifact `tests-ran-*`) に残す wrapper は command の exit code をそのまま返し、native の test binary は `--list` の件数と ran + ignored + filtered out を突き合わせる (ALICE-Law から写した共有 file 3 つ)
-
 ### Security
 - 依存: `wasm/` の alice-sign を 0.3 (main 8103766) に上げた `verifyEd25519` は公開鍵を alice-sign の `PublicKey::from_bytes` で読み、曲線上にない・正規形でない・小さい位数の 32 bytes には false を返す (試験 `ed25519_refuses_keys_that_are_not_canonical_points_of_large_order`) 共有 file の pin を ALICE-Law c3adddd へ進め、`scripts/check_pipe_grep_q.py` とその試験は名前を bytes で受けて file system の符号化で復号する版になった
 - 依存: `wasm/` の alice-sign の要求を 0.2 にして lock を更新し、curve25519-dalek 4.1.3 (RUSTSEC-2026-0620) を 5.1.0 にした
@@ -23,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Breaking (Python):** 読み手の展開は header が示す長さを上限にする (`alice_zip._bounded`、超えると `OutputTooLarge`、`ValueError` の派生) 残差の各 method、version 4 の payload、Rust の旧量子化 container (値の数 × bit 幅)、旧 delta とその差分、`ProceduralCompressionDesigner.decompress` の旧 residual、`decompress_from_lzma` (shape × dtype) が対象 zstd は frame header に記録された大きさを展開の前に見て、大きさを記録しない frame は拒む 以前は header より長く伸びる payload を全部展開してから長さを比べていた 版は上げない: Python package の 3.0.0 は未公開で、この変更はその 3.0.0 に含まれる header はデータ自身の申告なので上限は常に呼び出し側が決める: `ResidualData.from_bytes(data, max_values)` / `ResidualCompressor.decompress_residual(rd, max_values)` / `decompress_delta_differences(rd, max_values)` は値の数の上限が必須 (超える header は展開の前に `TooManyValues`)、`decompress_from_lzma(..., max_output=)` は byte 数の上限が必須、`reconstruct` は生成した値の数を上限にする `ALICEZip` と `ProceduralCompressionDesigner` は `MAX_OUTPUT_SIZE` (4 GiB、instance で下げられる) を渡す zstd は 1 frame だけの入力を読み、後ろに続く frame や byte は拒む Python の端の既定の上限は CLI の `--max-output` と同じ 1 GiB (`ALICEZip.MAX_OUTPUT_SIZE` / `ProceduralCompressionDesigner.MAX_OUTPUT_SIZE` / media の `MAX_REGENERATED_SIZE`、以前は 4 GiB) zstd の block は 128 KiB (RFC 8878 Block_Maximum_Size) を超えると拒む
 
 ### Changed
+- CI: 対にならなかった 3 種の試験 step (OS ごとの feature-gated suites / wasm32-wasip1 を wasmtime で走らせる step / host と Node の step) を `scripts/tests_ran_evidence.py` で包み、走った試験を step ごとの JSON (artifact `tests-ran-*`) に残す wrapper は command の exit code をそのまま返し、native の test binary は `--list` の件数と ran + ignored + filtered out を突き合わせる (ALICE-Law から写した共有 file 3 つ)
 - `scripts/fneg_fma_ir_check.py` / `scripts/test_fneg_fma_ir_check.py` と `.github/workflows/public-text.yml` / `scripts/public_text.sh` / `scripts/test_public_text.py` / `scripts/test_shared_files.py` を ALICE-Law の表の target の bytes へ、`.github/shared-files-pin` と `.github/g11-table-pin` を ALICE-Law 4bb6b50、`.github/public-text-pin` を ALICE-Law a5824065 へ (G3 IR の検査器は crate の .ll を固定の release/deps でなく cargo の compiler-artifact の知らせから見つける 週次の g3-ir で .ll が 0 件になっていた)
 - CI: 共有の `scripts/lock_sources_check.py` と試験を ALICE-Edge と同じ新しい bytes にした 追跡している全ての Cargo.lock の間で git から取る alice-* の source が同じかも見る `--skip compat/` をやめ、`compat/v0_10_reader/Cargo.lock` の alice-zip 0.10.0 と alice-det-math 0.5.1 (crates.io、旧形式の reader が要る) は `scripts/lock_sources.toml` の exempt に理由と試験 `compat/v0_10_reader/tests/residual_containers_across_versions.rs` を書いて外す
 
