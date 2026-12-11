@@ -32,6 +32,11 @@
 //! entry's data starts, and its name must match. Data descriptors are
 //! therefore not read. Archives that span several disks are refused.
 //!
+//! Entry names are returned as the archive stores them and are not checked as
+//! paths: a name may hold `..`, a leading `/` or `\\`, a drive prefix or a
+//! backslash separator. Extracting is not this module's job; a caller that
+//! turns a name into a path on disk must validate it first.
+//!
 //! A refusal is an [`io::Error`] of kind `InvalidData` carrying a
 //! [`PkzipError`]: read it back with
 //! `err.get_ref().and_then(|e| e.downcast_ref::<PkzipError>())`.
@@ -238,7 +243,8 @@ impl Entry {
         &self.name
     }
 
-    /// The name, when it is UTF-8.
+    /// The name, when it is UTF-8; like [`Self::name`] it is not checked as a path (`..`, a leading `/` or `\\`,
+    /// a drive prefix and backslash separators are returned as they are).
     #[must_use]
     pub fn name_str(&self) -> Option<&str> {
         core::str::from_utf8(&self.name).ok()
