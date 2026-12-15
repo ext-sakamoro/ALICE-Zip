@@ -95,7 +95,9 @@ pub fn quantize_16bit(data: &[f32]) -> (Vec<u8>, f64, f64) {
 #[must_use]
 #[allow(clippy::cast_possible_truncation)]
 pub fn dequantize_16bit(data: &[u8], min_val: f64, scale: f64) -> Vec<f32> {
-    data.chunks_exact(2)
+    data.as_chunks::<2>()
+        .0
+        .iter()
         .map(|chunk| {
             let v = u16::from_le_bytes([chunk[0], chunk[1]]);
             let normalized = f64::from(v) / 65535.0;

@@ -27,7 +27,9 @@ fn pixel(px: &[u8], w: usize, x: usize, y: usize) -> [u8; 3] {
 /// where a pixel lies from `A` (0) to `B` (1), by its first channel
 fn position(px: &[u8]) -> Vec<f64> {
     let (a, b) = (f64::from(A[0]), f64::from(B[0]));
-    px.chunks_exact(3)
+    px.as_chunks::<3>()
+        .0
+        .iter()
         .map(|p| (f64::from(p[0]) - a) / (b - a))
         .collect()
 }
@@ -131,7 +133,7 @@ fn fractal_deviation_is_the_closed_form_of_its_octaves() {
 fn every_channel_stays_between_the_two_colours() {
     for pattern in [ImagePattern::Noise, ImagePattern::Fractal] {
         let px = image(pattern, 64, 64, 8, 3);
-        for p in px.chunks_exact(3) {
+        for p in px.as_chunks::<3>().0.iter() {
             for c in 0..3 {
                 let (lo, hi) = (A[c].min(B[c]), A[c].max(B[c]));
                 assert!(p[c] >= lo && p[c] <= hi, "{pattern:?}: {p:?}");
@@ -323,7 +325,7 @@ fn a_noise_cell_of_one_is_not_a_flat_image() {
         let px = image(pattern, 16, 16, 1, 1);
         assert_eq!(px, image(pattern, 16, 16, 2, 1), "{pattern:?}");
         assert!(
-            px.chunks_exact(3).any(|p| p != &px[..3]),
+            px.as_chunks::<3>().0.iter().any(|p| p != &px[..3]),
             "{pattern:?} is flat"
         );
     }
@@ -349,5 +351,5 @@ fn a_checkerboard_alternates_by_block() {
 fn solid_is_the_first_colour_everywhere() {
     let px = image(ImagePattern::Solid, 4, 4, 8, 0);
     assert_eq!(px.len(), 48);
-    assert!(px.chunks_exact(3).all(|p| p == A));
+    assert!(px.as_chunks::<3>().0.iter().all(|p| *p == A));
 }

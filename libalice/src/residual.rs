@@ -557,7 +557,7 @@ impl ResidualData {
                     )));
                 }
                 let mut id = [0u8; 32];
-                for (i, pair) in bytes.chunks_exact(2).enumerate() {
+                for (i, pair) in bytes.as_chunks::<2>().0.iter().enumerate() {
                     id[i] = match (digit(pair[0]), digit(pair[1])) {
                         (Some(h), Some(l)) => (h << 4) | l,
                         _ => {
@@ -888,7 +888,9 @@ impl ResidualData {
         let (stream, rest) = plain.split_at(n * rw);
         let (pos, elems) = rest.split_at(8 * k);
         let positions: Vec<u64> = pos
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|c| u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
             .collect();
         let ascending = positions.windows(2).all(|w| w[0] < w[1]);
@@ -1126,7 +1128,9 @@ impl ResidualData {
             let block = compressed.split_off(compressed.len() - need);
             let (pos, elems) = block.split_at(8 * exceptions);
             let positions: Vec<u64> = pos
-                .chunks_exact(8)
+                .as_chunks::<8>()
+                .0
+                .iter()
                 .map(|c| u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
                 .collect();
             let ascending = positions.windows(2).all(|w| w[0] < w[1]);
@@ -1245,7 +1249,9 @@ fn bit_delta_encode(data: &[f32]) -> Vec<u8> {
 fn bit_delta_decode(stream: &[u8]) -> Vec<f32> {
     let mut acc = 0u32;
     stream
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| {
             acc = acc.wrapping_add(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
             f32::from_bits(acc)
@@ -1314,7 +1320,7 @@ pub fn decompress_residual_delta(
     }
     let mut out = Vec::with_capacity(rd.original_len);
     let mut acc = 0.0f32;
-    for c in raw.chunks_exact(4) {
+    for c in raw.as_chunks::<4>().0.iter() {
         acc += f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
         out.push(acc);
     }
@@ -1559,7 +1565,9 @@ pub fn decompress(rd: &ResidualData, max_values: usize) -> Result<Vec<f32>, Resi
         }
         let s = &rd.metadata.residual_stream;
         let words = s
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
         return Ok(if rd.method == ResidualCompressionMethod::BitDelta {
             let mut acc = 0u32;
@@ -1609,7 +1617,9 @@ pub fn decompress(rd: &ResidualData, max_values: usize) -> Result<Vec<f32>, Resi
                 )));
             }
             Ok(raw
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                 .collect())
         }
@@ -1914,7 +1924,9 @@ pub fn decompress_f64(rd: &ResidualData, max_values: usize) -> Result<Vec<f64>, 
     if rd.metadata.layout == 4 && rd.metadata.residual_f64 {
         let s = &rd.metadata.residual_stream;
         let words = s
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|c| u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]));
         return Ok(if rd.method == ResidualCompressionMethod::BitDelta {
             let mut acc = 0u64;
@@ -2392,7 +2404,9 @@ mod tests {
         // 0.25 -> 1073741823.75 -> 1073741824
         let q = quantize_python(&[0.0, 1.0, 0.5, 0.25], 32).unwrap();
         let codes: Vec<u32> = q[16..]
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
         assert_eq!(codes, [0, 4_294_967_295, 2_147_483_648, 1_073_741_824]);

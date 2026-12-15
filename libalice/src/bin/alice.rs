@@ -267,7 +267,9 @@ fn cmd_compress(
         if is_f32 && quality != Quality::Lossless {
             // Quantized compression
             let floats: Vec<f32> = data
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                 .collect();
 
@@ -540,7 +542,9 @@ fn cmd_benchmark(
     // Benchmark 8-bit quantization + zlib (if f32 data)
     if original_size % 4 == 0 {
         let floats: Vec<f32> = data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
 

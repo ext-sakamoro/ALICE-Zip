@@ -516,7 +516,9 @@ fn reconstruct(fit: &FitResult, n: usize) -> Vec<f32> {
             let triples_flat = &coeff_slice[..coeff_slice.len() - 1];
 
             let coefficients: Vec<(usize, f32, f32)> = triples_flat
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|c| (c[0] as usize, c[1] as f32, c[2] as f32))
                 .collect();
 
@@ -639,8 +641,10 @@ impl ProceduralCompressionDesigner {
             if let Some(ref compressed) = payload.residual {
                 if let Ok(raw) = lzma_decompress(compressed, n.saturating_mul(4)) {
                     return raw
-                        .chunks_exact(4)
-                        .map(|c| f32::from_le_bytes(c.try_into().unwrap_or([0; 4])))
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|c| f32::from_le_bytes(*c))
                         .collect();
                 }
             }
@@ -652,8 +656,10 @@ impl ProceduralCompressionDesigner {
             if let Some(ref compressed_residual) = payload.residual {
                 if let Ok(raw) = lzma_decompress(compressed_residual, n.saturating_mul(4)) {
                     let residual: Vec<f32> = raw
-                        .chunks_exact(4)
-                        .map(|c| f32::from_le_bytes(c.try_into().unwrap_or([0; 4])))
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|c| f32::from_le_bytes(*c))
                         .collect();
                     for (s, r) in signal.iter_mut().zip(residual.iter()) {
                         *s += r;

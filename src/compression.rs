@@ -1184,7 +1184,9 @@ pub fn decompress_residual_lossless(data: &[u8], max_samples: usize) -> io::Resu
         )));
     }
     Ok(bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect())
 }
@@ -1291,7 +1293,9 @@ pub fn decompress_residual_xor(data: &[u8], model: &[f32]) -> io::Result<Vec<f32
         )));
     }
     Ok(bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .zip(model.iter())
         .map(|(c, m)| f32::from_bits(u32::from_le_bytes([c[0], c[1], c[2], c[3]]) ^ m.to_bits()))
         .collect())

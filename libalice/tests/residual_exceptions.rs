@@ -116,7 +116,9 @@ fn a_well_formed_file_with_exceptions_rebuilds_its_original() {
     .unwrap();
     let out = reconstruct_bytes(&[0.0, 1.0, -1.0, 4.0], &rd).unwrap();
     let bits: Vec<u32> = out
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect();
     assert_eq!(bits, [0x40A0_0000, 0x7FC0_0001, 0x40A0_0000, 0xFF80_0000]);
@@ -210,8 +212,10 @@ fn a_float64_file_rebuilds_its_original() {
     .unwrap();
     let out = reconstruct_bytes(&[0.0, 1.0, -1.0, 4.0], &rd).unwrap();
     let bits: Vec<u64> = out
-        .chunks_exact(8)
-        .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| u64::from_le_bytes(*c))
         .collect();
     assert_eq!(
         bits,
