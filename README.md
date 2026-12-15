@@ -99,7 +99,7 @@ different laws and are never silently interchangeable): `fit_polynomial` /
 `fit_polynomial_unit` / `generate_polynomial_unit` (`x ∈ [0, 1]`, descending —
 the `.alice` container). Every law is checked against a closed-form answer in
 [`tests/analytic_oracle.rs`](tests/analytic_oracle.rs) and fuzzed (7 targets,
-including naive-DFT ↔ FFT parity). MSRV 1.87.
+including naive-DFT ↔ FFT parity). MSRV 1.88.
 
 ## Quick Start
 

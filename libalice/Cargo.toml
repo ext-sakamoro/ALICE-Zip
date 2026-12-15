@@ -2,9 +2,9 @@
 name = "alice-zip-cli"
 version = "5.0.0"
 edition = "2021"
-# Same MSRV as the core crate; verified by the CI `msrv` job (`cargo +1.87 check`).
+# Same MSRV as the core crate; verified by the CI `msrv` job (`cargo +1.88 check`).
 # Declared so clippy's MSRV-aware lints do not suggest newer std APIs.
-rust-version = "1.87"
+rust-version = "1.88"
 resolver = "3"
 authors = ["Moroya Sakamoto"]
 description = "A next-generation procedural compression engine utilizing Kolmogorov complexity approximation."

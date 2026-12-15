@@ -95,7 +95,7 @@ let regenerated = generate_from_coefficients(32, &bins, dc);
 `alice-db` segment) と `fit_polynomial_unit` / `generate_polynomial_unit`
 (`x ∈ [0, 1]`、降順 — `.alice` container) 全法則は閉形式解との突合
 ([`tests/analytic_oracle.rs`](tests/analytic_oracle.rs)) と fuzz (7 target、
-naive DFT ↔ FFT parity 含む) で検証 MSRV 1.87
+naive DFT ↔ FFT parity 含む) で検証 MSRV 1.88
 
 ## クイックスタート
 

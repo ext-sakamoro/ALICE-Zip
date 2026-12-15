@@ -13,9 +13,9 @@ publish = false
 repository = "https://github.com/ext-sakamoro/ALICE-Zip"
 homepage = "https://github.com/ext-sakamoro/ALICE-Zip"
 documentation = "https://docs.rs/alice-zip"
-# `Dictionary::len` / `is_empty` are `const fn` over `Vec` (stabilised in 1.87).
-# Verified by the `msrv` CI job (`cargo +1.87 check`); bump both together.
-rust-version = "1.87"
+# 1.88: sha2 0.11 (the SHA-256 behind `LawIdHasher`) declares rust-version 1.88; `Dictionary::len` /
+# `is_empty` need 1.87 (`const fn` over `Vec`). Verified by the `msrv` CI job (`cargo +1.88 check`); bump both together.
+rust-version = "1.88"
 keywords = ["compression", "lz77", "fourier", "polynomial", "no-std"]
 categories = ["compression", "algorithms", "no-std", "science"]
 exclude = [
@@ -86,7 +86,7 @@ rand_chacha = { version = "0.3", default-features = false }
 # requirement here, not a preference: an independent implementation has to be
 # able to reproduce an identifier, so the digest has to be one that every
 # language already has. `default-features = false` keeps the no_std build.
-sha2 = { version = "0.10", default-features = false }
+sha2 = { version = "0.11", default-features = false }
 lzma-rs = { version = "0.3", optional = true }
 # CRC-32 / CRC-64 of the xz container around an `ALICE_ZIP` LZMA fallback
 # payload (`container::decompress_legacy_alice_zip` parses that container
