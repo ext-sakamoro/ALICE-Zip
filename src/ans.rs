@@ -36,9 +36,31 @@
 //!   byte distribution is skewed and **loses on incompressible input**, where
 //!   it emits about 8% more than it was given. Long runs, which deflate
 //!   encodes as matches, it still codes symbol by symbol. Measured against
-//!   zlib level 6 on 5,000-byte inputs: constant 121 B against 29, a 3-cycle
-//!   pattern 562 against 30, a skewed alphabet **739 against 877** (the case an
-//!   order-1 coder is for), uniform noise 5,413 against 5,011.
+//!   zlib level 6 on 5,000-byte synthetic inputs: constant 121 B against 29, a
+//!   3-cycle pattern 562 against 30, a skewed alphabet **739 against 877** (the
+//!   case an order-1 coder is for), uniform noise 5,413 against 5,011.
+//! - ⚠️⚠️ **On real post-fit residuals this codec is usually the larger of the
+//!   two.** Measured through the production path (`analyze_signal` /
+//!   `SignalLaw::fit_polynomial`, residual quantised to 16 bits, whole
+//!   container compared, 4,096 samples), rANS against deflate:
+//!
+//!   | fit | residual's character | rANS | deflate | ratio |
+//!   |-----|----------------------|------|---------|-------|
+//!   | Fourier 32 on two sinusoids | float rounding only | **1,946** | 2,288 | 0.851 |
+//!   | Fourier 2 on two sinusoids | one truncated sinusoid | **2,076** | 2,339 | 0.888 |
+//!   | Fourier 32 on the same plus 1% noise | measurement noise | 9,297 | **8,252** | 1.127 |
+//!   | Polynomial 9 on two sinusoids | smooth misfit | 9,312 | **7,907** | 1.178 |
+//!   | Polynomial 3 on a sawtooth | repeating structure | 9,301 | **8,217** | 1.132 |
+//!   | Fourier 4 on a square wave | repeating structure | 2,804 | **605** | 4.635 |
+//!
+//!   ⇒ it is smaller in 2 of 6, and only where the residual is the rounding of
+//!   a near-exact fit. **Once the signal carries measurement noise, or the law
+//!   misses on structured data, deflate wins** — in the square-wave case by
+//!   4.6x, because the structure the law left behind is exactly what a match
+//!   finder is good at. The regimes a residual container is normally in are
+//!   therefore mostly ones this codec loses. Nothing here changes the default,
+//!   and whether this codec should be reached for at all is a question for that
+//!   measurement rather than for its correctness, which is what the tests pin.
 //! - **Verification**: `tests/residual_ans_codec.rs` at the container level and
 //!   the unit tests below, which compare the encoder's and the decoder's
 //!   probability tables step by step. The two sequences come from separate code
