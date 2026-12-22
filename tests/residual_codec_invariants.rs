@@ -53,42 +53,52 @@ fn codecs() -> Vec<ResidualCodec> {
     v
 }
 
+/// 実装が**実際に使った** `scale` を、作った容器の bytes から読む
+///
+/// ⚠️⚠️ **test 側で min / max から導出し直さない** `src/quantize.rs` の `range()` は
+/// (a) det-math の min / max (±0 の扱いが比較や `f32::min` と違う) と
+/// (b) **閾値つきの定数 guard** (`if scale < 1e-10 { 1.0 }`) の両方を持つので、
+/// 再導出するとその 2 つを写す必要があり、**写した瞬間に二重管理**になる
+/// (閾値が動いたら黙ってずれる、`0 < range < 1e-10` の帯は「非 0」の assert を素通りする)
+/// ⇒ **実装が容器に書いた値そのもの**を読めば、min / max の意味も閾値も将来の変更も
+/// まとめて追従する
+///
+/// 配置 [実 `src/compression.rs` の `pack_v1` / `with_semantics` / quantized の extra]:
+/// `marker · codec tag · SEMANTICS_ID(32) · bits(1) · min(8 LE) · scale(8 LE) · len(4 LE) · payload`
+fn stored_scale(packed: &[u8]) -> f64 {
+    const MARKER_AND_TAG: usize = 2;
+    let sem = alice_zip::law::SEMANTICS_ID;
+    // ⚠️ 配置が変わった時に黙って別の byte を読まないよう、識別子の位置で確かめる
+    //    (変わったら loud に落ちるのが正しい 配置の前提を test に書いた以上、
+    //     その前提自体を検査する)
+    assert_eq!(
+        &packed[MARKER_AND_TAG..MARKER_AND_TAG + sem.len()],
+        &sem[..],
+        "容器の配置が変わった (識別子が想定の位置に無い)"
+    );
+    let off = MARKER_AND_TAG + sem.len() + 1 + 8;
+    let bytes: [u8; 8] = packed[off..off + 8]
+        .try_into()
+        .expect("容器に scale の 8 byte が無い");
+    let scale = f64::from_le_bytes(bytes);
+    // 安い健全性の確認 (これが許容幅を守る主役ではない 主役は「実装の値を読む」こと)
+    assert!(
+        scale.is_finite() && scale > 0.0,
+        "容器の scale が有限の正でない: {scale}"
+    );
+    scale
+}
+
 /// 量子化の**段から導いた**許容幅 — 値を選ばない / 他所から写さない
 ///
 /// [実] `quantize_16bit` = `round(clamp((v - min) / scale, 0, 1) * 65535)`、
 /// `dequantize_16bit` = `(f64::from(v) / 65535.0 * scale + min_val) as f32`
 /// ⇒ 丸めの半段 = `scale / 65535 / 2`
 /// ⇒ 最後の f64 → f32 は **高々半 ulp** = `|v| * f32::EPSILON / 2`
-/// ⚠️ `clamp` はここでは効かない (`range()` を同じ data から取り、NaN / inf は契約上除外)
-/// ⇒ 後から読む人が導出をやり直さなくて済むよう明記する
+/// ⚠️ `scale` は**実装が使った値**を渡す ([`stored_scale`]、再導出しない)
 /// ⚠️ 余裕 (pad) は足していない 足す時は「選んだ余裕」と明記する (宣言しない pad は
 /// 欠陥を隠す許容幅になる、許容幅は導出した非 0 の値という規則)
-fn derived_bound_16bit(data: &[f32], v: f32) -> f64 {
-    // ⚠️⚠️ min / max は **実装が使うのと同じ方法**で取る
-    //    `f64::min` / `f64::max` が禁止なのは「0 の符号が target で異なる」ためで、
-    //    禁止の理由文は置換先 (`alice_det_math::min` / `max`) を名指している
-    //    ⚠️ 比較 (`if x < min`) で代用してはいけない — `-0.0 < 0.0` は false なので
-    //    **先に出会った方が残る** = ±0 を含む入力で det-math の min とは別の値になり、
-    //    実装 (`quantize_16bit` → `range()`) が使う scale と違う量から許容幅を導くことになる
-    //    (lint は「どの method を呼んだか」しか見ないので、この食い違いは clippy では出ない)
-    //    `src/quantize.rs` の `range()` と同じく **f32 のまま畳んでから f64 化**する
-    let min = f64::from(
-        data.iter()
-            .copied()
-            .fold(f32::INFINITY, alice_det_math::min),
-    );
-    let max = f64::from(
-        data.iter()
-            .copied()
-            .fold(f32::NEG_INFINITY, alice_det_math::max),
-    );
-    let scale = max - min;
-    // ⚠️ `range()` は定数データに `scale = 1.0` を代入する (0 除算を避けるため) ので、
-    //    この helper は **非定数の入力にしか使えない** 定数を渡したら導出が別物になる
-    assert!(
-        scale > 0.0,
-        "定数の入力には使えない (実装側は scale = 1.0 を代入する)"
-    );
+fn derived_bound_16bit(scale: f64, v: f32) -> f64 {
     let bound = scale / 65535.0 / 2.0 + f64::from(v.abs()) * f64::from(f32::EPSILON) / 2.0;
     assert!(
         bound.is_finite() && bound >= 0.0,
@@ -119,8 +129,10 @@ fn quantized_bits16_round_trips_within_the_derived_bound_nan_and_inf_excluded_by
             .expect("quantised container");
         let back = decompress_residual_quantized_strict(&packed, data.len()).expect("round trip");
         assert_eq!(back.len(), data.len(), "{codec:?}: 標本数が変わった");
+        // ⚠️ 許容幅は **実装が使った scale** から作る (test 側で導出し直さない)
+        let scale_used = stored_scale(&packed);
         for (i, (&want, &got)) in data.iter().zip(back.iter()).enumerate() {
-            let bound = derived_bound_16bit(&data, want);
+            let bound = derived_bound_16bit(scale_used, want);
             let err = (f64::from(want) - f64::from(got)).abs();
             assert!(
                 err <= bound,
