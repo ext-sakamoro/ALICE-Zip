@@ -28,5 +28,12 @@ path = "alice_zip::container::FORMAT_ID"
 path = "alice_zip::compression::DEFLATE_BYTES_ID"
 
 [[id]]
+# the bytes the adaptive rANS encoder gives for the probe inputs (no previous list: the same
+# reasoning as DEFLATE_BYTES_ID) ⚠️ this identifier exists because the coder's model parameters
+# move encoder and decoder together, so a round trip still passes while every container's bytes
+# change: measured at ADAPT_RATE 4 -> 3 and SCALE_BITS 15 -> 14, each of which moves this value
+path = "alice_zip::compression::ANS_BYTES_ID"
+
+[[id]]
 # the same for the lzma encoder (lzma feature)
 path = "alice_zip::compression::LZMA_BYTES_ID"

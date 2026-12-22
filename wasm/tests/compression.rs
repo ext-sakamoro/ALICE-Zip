@@ -12,12 +12,19 @@ use alice_zip::compression::{
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test;
 
-/// This build's encoders give the recorded bytes, for both codecs (nothing compared fails)
+/// This build's encoders give the recorded bytes, for every codec (nothing compared fails)
+///
+/// ⚠️ The list is asserted in full rather than by length: a codec added to
+/// `check_codec_bytes` without a recorded identifier would otherwise pass here.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn the_encoders_give_the_recorded_bytes() {
     let compared = check_codec_bytes().expect("recorded codec bytes");
-    assert_eq!(compared, ["deflate", "lzma"], "both codecs compared");
+    assert_eq!(
+        compared,
+        ["deflate", "lzma", "ans"],
+        "every codec with a recorded identifier compared"
+    );
 }
 
 /// Every probe input comes back through zlib at every level, with the exact length as the limit
