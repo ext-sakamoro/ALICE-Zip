@@ -5,8 +5,6 @@
 <h1 align="center">ALICE-Zip</h1>
 
 <p align="center">
-  <a href="https://crates.io/crates/alice-zip"><img src="https://img.shields.io/crates/v/alice-zip.svg" alt="crates.io"></a>
-  <a href="https://docs.rs/alice-zip"><img src="https://docs.rs/alice-zip/badge.svg" alt="docs.rs"></a>
   <a href="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/ci.yml"><img src="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/security-audit.yml"><img src="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/security-audit.yml/badge.svg" alt="Security"></a>
   <a href="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/fuzz.yml"><img src="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/fuzz.yml/badge.svg" alt="Fuzz"></a>
@@ -48,7 +46,7 @@ same size as plain zlib rather than worse. Every figure on this page comes from
 
 | Path | What | Where it ships |
 |------|------|----------------|
-| `/` (`alice-zip`) | **Rust core crate** — compression primitives (LZ77, dictionary, BPE, entropy, quantisation, zlib / LZMA residual containers) + every generator law (polynomial / Fourier / Perlin), `no_std + alloc` | [crates.io](https://crates.io/crates/alice-zip) · [docs.rs](https://docs.rs/alice-zip) |
+| `/` (`alice-zip`) | **Rust core crate** — compression primitives (LZ77, dictionary, BPE, entropy, quantisation, zlib / LZMA residual containers) + every generator law (polynomial / Fourier / Perlin), `no_std + alloc` | git (`branch = "main"`) |
 | `libalice/` (`alice-zip-cli`) | CLI `alice`, C FFI (`cdylib`), PyO3 native module; thin re-export of the core generators and compression | C# / UE5 bindings, Python module built with maturin from `libalice/` |
 | `alice_zip/` | Python package (`ALICEZip` analyzer + `.alice` container) | [PyPI `alice-zip`](https://pypi.org/project/alice-zip/); the native accelerator is [PyPI `libalice`](https://pypi.org/project/libalice/) |
 | `bindings/` | C++ / C# (Unity) / UE5 wrappers over `libalice/include/alice.h` | |
@@ -58,11 +56,21 @@ same size as plain zlib rather than worse. Every figure on this page comes from
 ```bash
 # Python (PyPI); `libalice` is the optional native accelerator
 pip install alice-zip libalice
+```
 
-# Rust
-cargo add alice-zip                       # std (default): + zlib wrappers
-cargo add alice-zip --features fft,parallel,lzma   # FFT analysis, rayon textures, LZMA residual containers
-cargo add alice-zip --no-default-features     # no_std + alloc (sqrt / floor / round via libm)
+The Rust crate is taken from this repository; the version basis is the commit
+on `main`, and your `Cargo.lock` records it:
+
+```toml
+[dependencies]
+# std (default): + zlib wrappers
+alice-zip = { git = "https://github.com/ext-sakamoro/ALICE-Zip", branch = "main", version = "0.12" }
+
+# FFT analysis, rayon textures, LZMA residual containers
+# alice-zip = { git = "https://github.com/ext-sakamoro/ALICE-Zip", branch = "main", version = "0.12", features = ["fft", "parallel", "lzma"] }
+
+# no_std + alloc (sqrt / floor / round via libm)
+# alice-zip = { git = "https://github.com/ext-sakamoro/ALICE-Zip", branch = "main", version = "0.12", default-features = false }
 ```
 
 ### Rust crate
@@ -526,11 +534,11 @@ The same idea applied to other domains — this crate stores the recipe for a
 
 | Project | Description | Links |
 |---------|-------------|-------|
-| **ALICE-SDF** | 3D geometry as laws instead of polygons — GLSL / WGSL / HLSL transpile, SVO, marching cubes, cross-platform bit-exact evaluation | [crates.io](https://crates.io/crates/alice-sdf) · [docs.rs](https://docs.rs/alice-sdf) · [GitHub](https://github.com/ext-sakamoro/ALICE-SDF) |
-| **ALICE-DetMath** | The bit-exact transcendental layer (`sin` / `exp` / `atan2` / …) that this crate's Fourier / Perlin generators and ALICE-SDF both evaluate, so the same law yields the same bits on every platform | [crates.io](https://crates.io/crates/alice-det-math) · [docs.rs](https://docs.rs/alice-det-math) · [GitHub](https://github.com/ext-sakamoro/ALICE-DetMath) |
-| ALICE-DB | Model-based time-series database | [crates.io](https://crates.io/crates/alice-db) · [GitHub](https://github.com/ext-sakamoro/ALICE-DB) |
-| ALICE-Edge | Embedded / IoT model generator (`no_std`) | [crates.io](https://crates.io/crates/alice-edge) · [GitHub](https://github.com/ext-sakamoro/ALICE-Edge) |
-| ALICE-Streaming-Protocol | Ultra-low bandwidth video streaming | [crates.io](https://crates.io/crates/libasp) · [GitHub](https://github.com/ext-sakamoro/ALICE-Streaming-Protocol) |
+| **ALICE-SDF** | 3D geometry as laws instead of polygons — GLSL / WGSL / HLSL transpile, SVO, marching cubes, cross-platform bit-exact evaluation | [GitHub](https://github.com/ext-sakamoro/ALICE-SDF) |
+| **ALICE-DetMath** | The bit-exact transcendental layer (`sin` / `exp` / `atan2` / …) that this crate's Fourier / Perlin generators and ALICE-SDF both evaluate, so the same law yields the same bits on every platform | [GitHub](https://github.com/ext-sakamoro/ALICE-DetMath) |
+| ALICE-DB | Model-based time-series database | [GitHub](https://github.com/ext-sakamoro/ALICE-DB) |
+| ALICE-Edge | Embedded / IoT model generator (`no_std`) | [GitHub](https://github.com/ext-sakamoro/ALICE-Edge) |
+| ALICE-Streaming-Protocol | Ultra-low bandwidth video streaming | [GitHub](https://github.com/ext-sakamoro/ALICE-Streaming-Protocol) |
 | ALICE-Eco-System | Complete Edge-to-Cloud pipeline demo | [GitHub](https://github.com/ext-sakamoro/ALICE-Eco-System) |
 
 All projects share the core philosophy: **encode the generation process, not the data itself**.
