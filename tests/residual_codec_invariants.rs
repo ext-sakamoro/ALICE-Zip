@@ -38,23 +38,32 @@ fn codecs() -> Vec<ResidualCodec> {
     #[cfg(not(feature = "lzma"))]
     let v = vec![ResidualCodec::Deflate];
     // ⚠️ matrix の完全性は **全 test で** 見る (ここに置けば 5 本すべてが通る)
-    //    初版は quantized の 1 本にしか入れておらず、Deflate を消す変異で
-    //    **5 本中 1 本しか red にならなかった** (2026-12-22 実測)
-    //    期待数は feature から導き、vec 自身の長さでは数えない (自己認証を避ける)
+    //    ⚠️ **ここは 1 箇所の assert が 5 回評価されるだけ**で、5 個の独立した assert ではない
+    //    (= 消される時は 1 箇所消せば 5 本すべてから歯が無くなる)
+    //    ⚠️⚠️ **件数 + 1 要素の存在では足りない** — `vec![Lzma, Lzma]` (Deflate を**消さずに
+    //    差し替える**) が「件数 2」と「Lzma が居る」を両方満たして素通りする (実測: 5 passed)
+    //    Deflate は既定の codec で、実在する消費者が呼ぶのもこちら ⇒ **集合として** assert する
     #[cfg(feature = "lzma")]
-    let expected = 2;
+    let expected: &[ResidualCodec] = &[ResidualCodec::Deflate, ResidualCodec::Lzma];
     #[cfg(not(feature = "lzma"))]
-    let expected = 1;
+    let expected: &[ResidualCodec] = &[ResidualCodec::Deflate];
+    for want in expected {
+        assert!(
+            v.iter().any(|c| c == want),
+            "codec が matrix から欠けた: {want:?} が居ない"
+        );
+    }
     assert_eq!(
         v.len(),
-        expected,
-        "codec が matrix から欠けた (feature から導いた期待数と違う)"
+        expected.len(),
+        "codec の数が feature から導いた期待数と違う"
     );
-    #[cfg(feature = "lzma")]
-    assert!(
-        v.iter().any(|c| matches!(c, ResidualCodec::Lzma)),
-        "lzma feature が有効なのに Lzma の cell が matrix に無い"
-    );
+    // 重複が無いこと (同じ codec を 2 度入れて件数だけ合わせるのを止める)
+    for (i, a) in v.iter().enumerate() {
+        for b in &v[i + 1..] {
+            assert!(a != b, "matrix に同じ codec が 2 度入っている: {a:?}");
+        }
+    }
     v
 }
 
@@ -73,9 +82,11 @@ fn codecs() -> Vec<ResidualCodec> {
 fn stored_header(packed: &[u8]) -> (f64, f64) {
     const MARKER_AND_TAG: usize = 2;
     let sem = alice_zip::law::SEMANTICS_ID;
-    // ⚠️ 配置が変わった時に黙って別の byte を読まないよう、識別子の位置で確かめる
-    //    (変わったら loud に落ちるのが正しい 配置の前提を test に書いた以上、
-    //     その前提自体を検査する)
+    // ⚠️ 目的は **offset のずれの検出だけ** — 配置が変わった時に黙って別の byte を
+    //    読むのを止める
+    //    ⚠️ **既知の限界 (直さない)**: 比べる相手が実装自身の `SEMANTICS_ID` なので、
+    //    **識別子が変わったことは原理的に検出できない** (両辺が一緒に変わる)
+    //    識別子の変化は `tests/residual_semantics_id.rs` 等の担当
     assert_eq!(
         &packed[MARKER_AND_TAG..MARKER_AND_TAG + sem.len()],
         &sem[..],
@@ -107,15 +118,38 @@ fn stored_header(packed: &[u8]) -> (f64, f64) {
 /// [実] `range()` は `min_val` / `max_val` を f32 → f64 の**厳密変換**で作り
 /// `scale = max_val - min_val` とするので、**定数 guard の帯の外**なら
 /// `min + scale == max(入力)` が厳密に成り立つ ⇒ field を取り違えた瞬間に落ちる
-/// ⚠️ これは**再導出ではない** 閾値 (`1e-10`) も guard も写していない
-/// (帯の外でしか主張せず、入力が帯の外であることは `scale > 0` 側で別に見ている)
+/// ⚠️⚠️ **訂正**: 以前ここに「入力が帯の外であることは `scale > 0` 側で別に見ている」と
+/// 書いていたが **これは誤り** — 帯の中では実装が `scale = 1.0` を代入するので `scale > 0` は
+/// 成立してしまう (帯の中の入力を食わせると、取り違えが無いのに「取り違えた可能性」で落ちた)
+/// ⇒ **前提は test 自身の入力で assert する** (下の `GUARD_BAND`、**閾値の値を 1 つ写すだけ**で
+/// 導出は写していない)
+///
+/// ⚠️ **既知の限界 (直さない)**: 入力の最大を実装と同じ `alice_det_math::max` で取るので、
+/// **その primitive 自体の欠陥は両辺で相殺する** ここで別実装を書く方が悪い (det-math には
+/// 自分の gate がある)
 fn assert_the_scale_field_is_the_scale(packed: &[u8], data: &[f32]) {
+    /// `range()` が定数データに `1.0` を代入する閾値 ([実] `src/quantize.rs`)
+    /// ⚠️ **値を 1 つだけ写している** (導出は写していない) 前提の確認にのみ使う
+    const GUARD_BAND: f64 = 1e-10;
     let (min, scale) = stored_header(packed);
-    // 入力の最大も `range()` と同じ取り方で (比較や `f32::max` では ±0 の扱いが変わる)
+    // 入力の最小 / 最大も `range()` と同じ取り方で (比較や `f32::min` / `max` では ±0 の扱いが変わる)
+    let min_in = f64::from(
+        data.iter()
+            .copied()
+            .fold(f32::INFINITY, alice_det_math::min),
+    );
     let max_in = f64::from(
         data.iter()
             .copied()
             .fold(f32::NEG_INFINITY, alice_det_math::max),
+    );
+    // ⚠️ 関係式の前提: 入力の範囲が guard の帯の外にあること (帯の中では実装が 1.0 を代入
+    //    するので `min + scale == max` は成り立たない 前提が崩れた入力でこの assert を
+    //    使うと、取り違えが無いのに落ちる)
+    assert!(
+        max_in - min_in > GUARD_BAND,
+        "この assert の前提が崩れている: 入力の範囲 {} が guard の帯 {GUARD_BAND:e} 以下",
+        max_in - min_in
     );
     assert_eq!(
         min + scale,
@@ -129,7 +163,9 @@ fn assert_the_scale_field_is_the_scale(packed: &[u8], data: &[f32]) {
 /// [実] `quantize_16bit` = `round(clamp((v - min) / scale, 0, 1) * 65535)`、
 /// `dequantize_16bit` = `(f64::from(v) / 65535.0 * scale + min_val) as f32`
 /// ⇒ 丸めの半段 = `scale / 65535 / 2`
-/// ⇒ 最後の f64 → f32 は **高々半 ulp** = `|v| * f32::EPSILON / 2`
+/// ⇒ 最後の f64 → f32 は **高々半 ulp** = `|戻り値| * f32::EPSILON / 2`
+/// ⚠️ ulp の項は **戻ってきた値** (`got`) の大きさで測る (丸めはそちらで起きる)
+/// 第 1 項が今日の入力では約 100 倍支配的なので判定は変わらないが、**変わりうる前に直す**
 /// ⚠️ `scale` は**実装が使った値**を渡す ([`stored_header`] が返す値、再導出しない)
 /// ⚠️ 余裕 (pad) は足していない 足す時は「選んだ余裕」と明記する (宣言しない pad は
 /// 欠陥を隠す許容幅になる、許容幅は導出した非 0 の値という規則)
@@ -168,7 +204,7 @@ fn quantized_bits16_round_trips_within_the_derived_bound_nan_and_inf_excluded_by
         assert_the_scale_field_is_the_scale(&packed, &data);
         let (_min_used, scale_used) = stored_header(&packed);
         for (i, (&want, &got)) in data.iter().zip(back.iter()).enumerate() {
-            let bound = derived_bound_16bit(scale_used, want);
+            let bound = derived_bound_16bit(scale_used, got);
             let err = (f64::from(want) - f64::from(got)).abs();
             assert!(
                 err <= bound,
@@ -187,16 +223,6 @@ fn quantized_bits16_round_trips_within_the_derived_bound_nan_and_inf_excluded_by
     let expected_codecs = 2;
     #[cfg(not(feature = "lzma"))]
     let expected_codecs = 1;
-    assert_eq!(
-        codecs().len(),
-        expected_codecs,
-        "codec が matrix から欠けた (feature から導いた期待数と違う)"
-    );
-    #[cfg(feature = "lzma")]
-    assert!(
-        codecs().iter().any(|c| matches!(c, ResidualCodec::Lzma)),
-        "lzma feature が有効なのに Lzma の cell が matrix に無い"
-    );
     assert_eq!(
         compared,
         data.len() * expected_codecs,
@@ -276,16 +302,15 @@ fn xor_codec_layer_preserves_bits_including_negative_zero_subnormal_and_a_chosen
 #[test]
 fn container_reports_the_codec_it_was_written_with() {
     let data: Vec<f32> = (0..64).map(|i| i as f32 * 0.5 - 8.0).collect();
+    // ⚠️ この test の `compared` は **codec を数えている** (標本ではない) ので、
+    //    入力が空でも codec が回れば素通りする ⇒ **標本数も 0 で落ちるように別に見る**
+    assert!(!data.is_empty(), "入力が空 (何も符号化していない)");
     let mut compared = 0usize;
     for codec in codecs() {
         let packed =
             compress_residual_lossless_with(&data, codec, CONSUMER_LEVEL).expect("container");
         let got = residual_container_codec(&packed).expect("codec を読めない");
-        assert_eq!(
-            format!("{got:?}"),
-            format!("{codec:?}"),
-            "容器が書かれた codec と違う codec を名乗った"
-        );
+        assert_eq!(got, codec, "容器が書かれた codec と違う codec を名乗った");
         compared += 1;
     }
     assert!(compared > 0, "比較が 0 件");
@@ -298,6 +323,8 @@ fn the_same_input_and_codec_and_level_produce_byte_identical_containers() {
     let data: Vec<f32> = (0..512)
         .map(|i| ((i * 37) % 101) as f32 * 0.125 - 6.0)
         .collect();
+    // ⚠️ 同上: `compared` は codec を数えるので、標本数も別に見る
+    assert!(!data.is_empty(), "入力が空 (何も符号化していない)");
     let mut compared = 0usize;
     for codec in codecs() {
         let a = compress_residual_lossless_with(&data, codec, CONSUMER_LEVEL).expect("1 回目");

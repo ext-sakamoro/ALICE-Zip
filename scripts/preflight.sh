@@ -1745,13 +1745,13 @@ fi
 step "ci.yml / test: Test (default features)"
 (
   gh_step ci.yml.test
-( export CARGO_TERM_COLOR="always" ALL_FEATURES="std,fft,parallel,lzma"; scripts/run_tests.sh determinism_golden,float_edge_golden,analytic_law_id,minmax_sign_golden,float_environment=2,int2d_oracle=23,int2d_causal_oracle=7,zip_semantics_id,container_format_id,residual_semantics_id,container_stream=10,container_count_bound=1,law_id_v2=4,law_ref_v2=8,codec_bytes_golden=6 -- cargo test )
+( export CARGO_TERM_COLOR="always" ALL_FEATURES="std,fft,parallel,lzma"; scripts/run_tests.sh determinism_golden,float_edge_golden,analytic_law_id,minmax_sign_golden,float_environment=2,int2d_oracle=23,int2d_causal_oracle=7,zip_semantics_id,container_format_id,residual_semantics_id,container_stream=10,container_count_bound=1,law_id_v2=4,law_ref_v2=8,codec_bytes_golden=6,residual_codec_invariants=5 -- cargo test )
 )
 
 step "ci.yml / test: Test (docs.rs feature set)"
 (
   gh_step ci.yml.test
-( export CARGO_TERM_COLOR="always" ALL_FEATURES="std,fft,parallel,lzma"; scripts/run_tests.sh determinism_golden,float_edge_golden,analytic_law_id,minmax_sign_golden,float_environment=2,int2d_oracle=23,int2d_causal_oracle=7,order_determinism,zip_semantics_id,container_format_id,residual_semantics_id,container_stream=10,container_count_bound=1,law_id_v2=4,law_ref_v2=8,codec_bytes_golden=8 -- cargo test --features "$ALL_FEATURES" )
+( export CARGO_TERM_COLOR="always" ALL_FEATURES="std,fft,parallel,lzma"; scripts/run_tests.sh determinism_golden,float_edge_golden,analytic_law_id,minmax_sign_golden,float_environment=2,int2d_oracle=23,int2d_causal_oracle=7,order_determinism,zip_semantics_id,container_format_id,residual_semantics_id,container_stream=10,container_count_bound=1,law_id_v2=4,law_ref_v2=8,codec_bytes_golden=8,residual_codec_invariants=5 -- cargo test --features "$ALL_FEATURES" )
 )
 
 step "ci.yml / test: Test (no_std, lib unit tests)"
