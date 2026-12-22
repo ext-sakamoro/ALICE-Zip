@@ -5,8 +5,6 @@
 <h1 align="center">ALICE-Zip</h1>
 
 <p align="center">
-  <a href="https://crates.io/crates/alice-zip"><img src="https://img.shields.io/crates/v/alice-zip.svg" alt="crates.io"></a>
-  <a href="https://docs.rs/alice-zip"><img src="https://docs.rs/alice-zip/badge.svg" alt="docs.rs"></a>
   <a href="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/ci.yml"><img src="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/security-audit.yml"><img src="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/security-audit.yml/badge.svg" alt="Security"></a>
   <a href="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/fuzz.yml"><img src="https://github.com/ext-sakamoro/ALICE-Zip/actions/workflows/fuzz.yml/badge.svg" alt="Fuzz"></a>
@@ -45,7 +43,7 @@ ALICE-Zip は、データそのものではなく**「データの生成方法�
 
 | パス | 内容 | 配布先 |
 |------|------|--------|
-| `/` (`alice-zip`) | **Rust core crate** — 圧縮 primitive (LZ77 / 辞書 / BPE / エントロピー / 量子化 / zlib・LZMA residual container) + 全 generator 法則 (多項式 / Fourier / Perlin)、`no_std + alloc` | [crates.io](https://crates.io/crates/alice-zip) · [docs.rs](https://docs.rs/alice-zip) |
+| `/` (`alice-zip`) | **Rust core crate** — 圧縮 primitive (LZ77 / 辞書 / BPE / エントロピー / 量子化 / zlib・LZMA residual container) + 全 generator 法則 (多項式 / Fourier / Perlin)、`no_std + alloc` | git (`branch = "main"`) |
 | `libalice/` (`alice-zip-cli`) | CLI `alice`、C FFI (`cdylib`)、PyO3 native module core generators / compression の thin re-export | C# / UE5 binding、`libalice/` から maturin で build する Python module |
 | `alice_zip/` | Python package (`ALICEZip` analyzer + `.alice` container) | [PyPI `alice-zip`](https://pypi.org/project/alice-zip/)、native の高速化は [PyPI `libalice`](https://pypi.org/project/libalice/) |
 | `bindings/` | C++ / C# (Unity) / UE5 wrapper (`libalice/include/alice.h`) | |
@@ -55,11 +53,20 @@ ALICE-Zip は、データそのものではなく**「データの生成方法�
 ```bash
 # Python (PyPI); `libalice` is the optional native accelerator
 pip install alice-zip libalice
+```
 
-# Rust
-cargo add alice-zip                       # std (default): + zlib wrappers
-cargo add alice-zip --features fft,parallel,lzma   # FFT analysis, rayon textures, LZMA residual containers
-cargo add alice-zip --no-default-features     # no_std + alloc (sqrt / floor / round via libm)
+Rust の crate は本 repository から取る 版の基準は `main` の commit で、`Cargo.lock` が commit を記録する
+
+```toml
+[dependencies]
+# std (default): + zlib wrappers
+alice-zip = { git = "https://github.com/ext-sakamoro/ALICE-Zip", branch = "main", version = "0.12" }
+
+# FFT analysis, rayon textures, LZMA residual containers
+# alice-zip = { git = "https://github.com/ext-sakamoro/ALICE-Zip", branch = "main", version = "0.12", features = ["fft", "parallel", "lzma"] }
+
+# no_std + alloc (sqrt / floor / round via libm)
+# alice-zip = { git = "https://github.com/ext-sakamoro/ALICE-Zip", branch = "main", version = "0.12", default-features = false }
 ```
 
 ### Rust crate
@@ -442,11 +449,11 @@ cargo build --manifest-path libalice/Cargo.toml --release
 
 | プロジェクト | 内容 | リンク |
 |---------|-------------|-------|
-| **ALICE-SDF** | 3D の形を polygon でなく法則で持つ — GLSL / WGSL / HLSL への変換、SVO、marching cubes、platform をまたいで bit 一致の評価 | [crates.io](https://crates.io/crates/alice-sdf) · [docs.rs](https://docs.rs/alice-sdf) · [GitHub](https://github.com/ext-sakamoro/ALICE-SDF) |
-| **ALICE-DetMath** | 本 crate の Fourier / Perlin generator と ALICE-SDF が共に評価する bit 一致の超越関数層 (`sin` / `exp` / `atan2` / …) 同じ法則がどの platform でも同じ bit を出す | [crates.io](https://crates.io/crates/alice-det-math) · [docs.rs](https://docs.rs/alice-det-math) · [GitHub](https://github.com/ext-sakamoro/ALICE-DetMath) |
-| ALICE-DB | model ベースの時系列 database | [crates.io](https://crates.io/crates/alice-db) · [GitHub](https://github.com/ext-sakamoro/ALICE-DB) |
-| ALICE-Edge | 組込み / IoT 向けの model generator (`no_std`) | [crates.io](https://crates.io/crates/alice-edge) · [GitHub](https://github.com/ext-sakamoro/ALICE-Edge) |
-| ALICE-Streaming-Protocol | 超低帯域の映像 streaming | [crates.io](https://crates.io/crates/libasp) · [GitHub](https://github.com/ext-sakamoro/ALICE-Streaming-Protocol) |
+| **ALICE-SDF** | 3D の形を polygon でなく法則で持つ — GLSL / WGSL / HLSL への変換、SVO、marching cubes、platform をまたいで bit 一致の評価 | [GitHub](https://github.com/ext-sakamoro/ALICE-SDF) |
+| **ALICE-DetMath** | 本 crate の Fourier / Perlin generator と ALICE-SDF が共に評価する bit 一致の超越関数層 (`sin` / `exp` / `atan2` / …) 同じ法則がどの platform でも同じ bit を出す | [GitHub](https://github.com/ext-sakamoro/ALICE-DetMath) |
+| ALICE-DB | model ベースの時系列 database | [GitHub](https://github.com/ext-sakamoro/ALICE-DB) |
+| ALICE-Edge | 組込み / IoT 向けの model generator (`no_std`) | [GitHub](https://github.com/ext-sakamoro/ALICE-Edge) |
+| ALICE-Streaming-Protocol | 超低帯域の映像 streaming | [GitHub](https://github.com/ext-sakamoro/ALICE-Streaming-Protocol) |
 | ALICE-Eco-System | Edge から Cloud までの pipeline の demo | [GitHub](https://github.com/ext-sakamoro/ALICE-Eco-System) |
 
 どれも同じ考え方を共有する: **データそのものでなく、生成の手順を符号化する**
