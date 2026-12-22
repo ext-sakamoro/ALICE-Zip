@@ -70,7 +70,7 @@ fn codecs() -> Vec<ResidualCodec> {
 ///
 /// 配置 [実 `src/compression.rs` の `pack_v1` / `with_semantics` / quantized の extra]:
 /// `marker · codec tag · SEMANTICS_ID(32) · bits(1) · min(8 LE) · scale(8 LE) · len(4 LE) · payload`
-fn stored_scale(packed: &[u8]) -> f64 {
+fn stored_header(packed: &[u8]) -> (f64, f64) {
     const MARKER_AND_TAG: usize = 2;
     let sem = alice_zip::law::SEMANTICS_ID;
     // ⚠️ 配置が変わった時に黙って別の byte を読まないよう、識別子の位置で確かめる
@@ -81,17 +81,47 @@ fn stored_scale(packed: &[u8]) -> f64 {
         &sem[..],
         "容器の配置が変わった (識別子が想定の位置に無い)"
     );
-    let off = MARKER_AND_TAG + sem.len() + 1 + 8;
-    let bytes: [u8; 8] = packed[off..off + 8]
-        .try_into()
-        .expect("容器に scale の 8 byte が無い");
-    let scale = f64::from_le_bytes(bytes);
+    let min_off = MARKER_AND_TAG + sem.len() + 1;
+    let min = f64::from_le_bytes(
+        packed[min_off..min_off + 8]
+            .try_into()
+            .expect("容器に min の 8 byte が無い"),
+    );
+    let scale = f64::from_le_bytes(
+        packed[min_off + 8..min_off + 16]
+            .try_into()
+            .expect("容器に scale の 8 byte が無い"),
+    );
     // 安い健全性の確認 (これが許容幅を守る主役ではない 主役は「実装の値を読む」こと)
     assert!(
         scale.is_finite() && scale > 0.0,
         "容器の scale が有限の正でない: {scale}"
     );
-    scale
+    (min, scale)
+}
+
+/// 読んだ field が**本当に `scale` か**を関係式で確かめる
+///
+/// ⚠️ 配置の assert は識別子の位置しか見ず、安全網の assert は桁外れの値しか捕まえない
+/// ⇒ **もっともらしい取り違え** (`min` を `scale` と読む等) はどちらも素通りする
+/// [実] `range()` は `min_val` / `max_val` を f32 → f64 の**厳密変換**で作り
+/// `scale = max_val - min_val` とするので、**定数 guard の帯の外**なら
+/// `min + scale == max(入力)` が厳密に成り立つ ⇒ field を取り違えた瞬間に落ちる
+/// ⚠️ これは**再導出ではない** 閾値 (`1e-10`) も guard も写していない
+/// (帯の外でしか主張せず、入力が帯の外であることは `scale > 0` 側で別に見ている)
+fn assert_the_scale_field_is_the_scale(packed: &[u8], data: &[f32]) {
+    let (min, scale) = stored_header(packed);
+    // 入力の最大も `range()` と同じ取り方で (比較や `f32::max` では ±0 の扱いが変わる)
+    let max_in = f64::from(
+        data.iter()
+            .copied()
+            .fold(f32::NEG_INFINITY, alice_det_math::max),
+    );
+    assert_eq!(
+        min + scale,
+        max_in,
+        "容器の min / scale が入力の最大と噛み合わない (field を取り違えた可能性)"
+    );
 }
 
 /// 量子化の**段から導いた**許容幅 — 値を選ばない / 他所から写さない
@@ -100,7 +130,7 @@ fn stored_scale(packed: &[u8]) -> f64 {
 /// `dequantize_16bit` = `(f64::from(v) / 65535.0 * scale + min_val) as f32`
 /// ⇒ 丸めの半段 = `scale / 65535 / 2`
 /// ⇒ 最後の f64 → f32 は **高々半 ulp** = `|v| * f32::EPSILON / 2`
-/// ⚠️ `scale` は**実装が使った値**を渡す ([`stored_scale`]、再導出しない)
+/// ⚠️ `scale` は**実装が使った値**を渡す ([`stored_header`] が返す値、再導出しない)
 /// ⚠️ 余裕 (pad) は足していない 足す時は「選んだ余裕」と明記する (宣言しない pad は
 /// 欠陥を隠す許容幅になる、許容幅は導出した非 0 の値という規則)
 fn derived_bound_16bit(scale: f64, v: f32) -> f64 {
@@ -135,7 +165,8 @@ fn quantized_bits16_round_trips_within_the_derived_bound_nan_and_inf_excluded_by
         let back = decompress_residual_quantized_strict(&packed, data.len()).expect("round trip");
         assert_eq!(back.len(), data.len(), "{codec:?}: 標本数が変わった");
         // ⚠️ 許容幅は **実装が使った scale** から作る (test 側で導出し直さない)
-        let scale_used = stored_scale(&packed);
+        assert_the_scale_field_is_the_scale(&packed, &data);
+        let (_min_used, scale_used) = stored_header(&packed);
         for (i, (&want, &got)) in data.iter().zip(back.iter()).enumerate() {
             let bound = derived_bound_16bit(scale_used, want);
             let err = (f64::from(want) - f64::from(got)).abs();
