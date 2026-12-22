@@ -64,20 +64,31 @@ fn codecs() -> Vec<ResidualCodec> {
 /// ⚠️ 余裕 (pad) は足していない 足す時は「選んだ余裕」と明記する (宣言しない pad は
 /// 欠陥を隠す許容幅になる、許容幅は導出した非 0 の値という規則)
 fn derived_bound_16bit(data: &[f32], v: f32) -> f64 {
-    // ⚠️ `f64::min` / `f64::max` はこの crate では禁止 (0 の符号が target で異なる)
-    //    test file も `--all-targets` の対象なので同じく禁止 ⇒ 比較で書く
-    let mut min = f64::INFINITY;
-    let mut max = f64::NEG_INFINITY;
-    for &x in data {
-        let x = f64::from(x);
-        if x < min {
-            min = x;
-        }
-        if x > max {
-            max = x;
-        }
-    }
+    // ⚠️⚠️ min / max は **実装が使うのと同じ方法**で取る
+    //    `f64::min` / `f64::max` が禁止なのは「0 の符号が target で異なる」ためで、
+    //    禁止の理由文は置換先 (`alice_det_math::min` / `max`) を名指している
+    //    ⚠️ 比較 (`if x < min`) で代用してはいけない — `-0.0 < 0.0` は false なので
+    //    **先に出会った方が残る** = ±0 を含む入力で det-math の min とは別の値になり、
+    //    実装 (`quantize_16bit` → `range()`) が使う scale と違う量から許容幅を導くことになる
+    //    (lint は「どの method を呼んだか」しか見ないので、この食い違いは clippy では出ない)
+    //    `src/quantize.rs` の `range()` と同じく **f32 のまま畳んでから f64 化**する
+    let min = f64::from(
+        data.iter()
+            .copied()
+            .fold(f32::INFINITY, alice_det_math::min),
+    );
+    let max = f64::from(
+        data.iter()
+            .copied()
+            .fold(f32::NEG_INFINITY, alice_det_math::max),
+    );
     let scale = max - min;
+    // ⚠️ `range()` は定数データに `scale = 1.0` を代入する (0 除算を避けるため) ので、
+    //    この helper は **非定数の入力にしか使えない** 定数を渡したら導出が別物になる
+    assert!(
+        scale > 0.0,
+        "定数の入力には使えない (実装側は scale = 1.0 を代入する)"
+    );
     let bound = scale / 65535.0 / 2.0 + f64::from(v.abs()) * f64::from(f32::EPSILON) / 2.0;
     assert!(
         bound.is_finite() && bound >= 0.0,
