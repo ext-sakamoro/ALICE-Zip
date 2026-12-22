@@ -6,6 +6,13 @@ Written from the definitions, not from the Rust code's output:
 - the probe inputs (`codec_probe_inputs`): their names and the SHA-256 of their bytes
 - the fold (`fold_codec_outputs`) on fixed vectors
 
+The `ans` codec has no standard-library counterpart, so its decoder below is written from
+the format definition in `src/ans.rs`. ⚠️ It is therefore a **second implementation by the
+same author**, which is weaker evidence than the zlib / lzma rows: those lean on code other
+people wrote. It still catches the failure it exists for — the Rust encoder's bytes moving
+without the recorded identifier moving — because the decoder is derived from the written
+format rather than from the Rust source.
+
 `tests/codec_bytes_golden.rs` holds the values this prints; `--check` recomputes them and
 fails on a difference or when nothing was compared. `--decode <dir>` reads the files the
 golden test writes with `ALICE_ZIP_DUMP_CODEC_OUTPUTS=<dir>` and decodes each with Python's
@@ -42,6 +49,71 @@ def probe_inputs():
     ]
 
 
+# --- adaptive rANS decoder (src/ans.rs の MODEL 節から書き起こす) -----------
+ANS_SCALE_BITS = 15
+ANS_TOTAL = 1 << ANS_SCALE_BITS
+ANS_ADAPT_RATE = 4
+ANS_RANS_L = 1 << 23
+ANS_SYMS = 256
+ANS_STATE_BYTES = 4
+
+
+def _ans_update(counts, ctx, sym):
+    base = ctx * ANS_SYMS
+    freed = 0
+    for i in range(base, base + ANS_SYMS):
+        d = counts[i] >> ANS_ADAPT_RATE
+        counts[i] -= d
+        freed += d
+    counts[base + sym] += freed
+
+
+def ans_decode(payload):
+    """Decode an `ans` payload back to its bytes (raises on anything malformed)."""
+    if len(payload) < ANS_STATE_BYTES:
+        raise ValueError("ans: payload shorter than its length prefix")
+    count = int.from_bytes(payload[:ANS_STATE_BYTES], "little")
+    stream = payload[ANS_STATE_BYTES:]
+    if count == 0:
+        if stream:
+            raise ValueError("ans: empty payload carries a stream")
+        return b""
+    if len(stream) < ANS_STATE_BYTES:
+        raise ValueError("ans: payload carries no coder state")
+    x = int.from_bytes(stream[:ANS_STATE_BYTES], "big")
+    pos = ANS_STATE_BYTES
+    counts = [ANS_TOTAL // ANS_SYMS] * (ANS_SYMS * ANS_SYMS)
+    out = bytearray()
+    ctx = 0
+    for _ in range(count):
+        slot = x & (ANS_TOTAL - 1)
+        base = ctx * ANS_SYMS
+        start = 0
+        sym = None
+        for i in range(ANS_SYMS):
+            f = counts[base + i]
+            if slot < start + f:
+                sym, freq = i, f
+                break
+            start += f
+        if sym is None:
+            raise ValueError("ans: no symbol covers the decoded slot")
+        out.append(sym)
+        x = freq * (x >> ANS_SCALE_BITS) + slot - start
+        while x < ANS_RANS_L:
+            if pos >= len(stream):
+                raise ValueError("ans: stream ended before the last symbol")
+            x = (x << 8) | stream[pos]
+            pos += 1
+        _ans_update(counts, ctx, sym)
+        ctx = sym
+    if x != ANS_RANS_L:
+        raise ValueError(f"ans: stream did not terminate at the initial state ({x})")
+    if pos != len(stream):
+        raise ValueError(f"ans: {len(stream) - pos} trailing byte(s)")
+    return bytes(out)
+
+
 def fold(codec, outputs):
     h = hashlib.sha256()
 
@@ -64,6 +136,7 @@ FOLD_VECTORS = [
     ("lzma", [("a", b"bc")]),
     ("lzma", [("ab", b"c")]),
     ("deflate", [("x", b"\x00\x01"), ("y", b"\xff")]),
+    ("ans", [("ans/empty", b"\x00\x00\x00\x00")]),
 ]
 
 
@@ -108,6 +181,8 @@ def decode(directory):
             got = zlib.decompress(data, -15)
         elif codec == "lzma":
             got = lzma.decompress(data, format=lzma.FORMAT_ALONE)
+        elif codec == "ans":
+            got = ans_decode(data)
         else:
             print(f"unknown codec {codec}", file=sys.stderr)
             return 1

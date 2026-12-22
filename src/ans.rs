@@ -34,7 +34,15 @@
 //! - **Range of validity**: payloads up to 4 GiB (the length prefix is a
 //!   `u32`). This is an entropy coder, not a match finder: it wins where the
 //!   byte distribution is skewed and **loses on incompressible input**, where
-//!   it emits about 8% more than it was given. Long runs, which deflate
+//!   it emits more than it was given and **the penalty grows with length**:
+//!   measured on uniform noise through the lossless container, rANS/input is
+//!   1.063 at 1 KB, 1.089 at 5 KB, 1.212 at 20 KB, 1.248 at 64 KiB and 1.259 at
+//!   256 KiB, against deflate's 1.043 / 1.009 / 1.002 / 1.001 / 1.000 — deflate
+//!   falls back to stored blocks and costs nothing, this codec settles at about
+//!   **+26%**. ⚠️ An adaptive model with no escape to uniform keeps betting on
+//!   a pattern that is not there, and accumulates the loss. (An earlier draft
+//!   of this note said "about 8%", read off the 5 KB point alone — one small
+//!   sample extrapolated, which the measured curve corrects.) Long runs, which deflate
 //!   encodes as matches, it still codes symbol by symbol. Measured against
 //!   zlib level 6 on 5,000-byte synthetic inputs: constant 121 B against 29, a
 //!   3-cycle pattern 562 against 30, a skewed alphabet **739 against 877** (the
@@ -44,21 +52,50 @@
 //!   `SignalLaw::fit_polynomial`, residual quantised to 16 bits, whole
 //!   container compared, 4,096 samples), rANS against deflate:
 //!
-//!   | fit | residual's character | rANS | deflate | ratio |
-//!   |-----|----------------------|------|---------|-------|
-//!   | Fourier 32 on two sinusoids | float rounding only | **1,946** | 2,288 | 0.851 |
-//!   | Fourier 2 on two sinusoids | one truncated sinusoid | **2,076** | 2,339 | 0.888 |
-//!   | Fourier 32 on the same plus 1% noise | measurement noise | 9,297 | **8,252** | 1.127 |
-//!   | Polynomial 9 on two sinusoids | smooth misfit | 9,312 | **7,907** | 1.178 |
-//!   | Polynomial 3 on a sawtooth | repeating structure | 9,301 | **8,217** | 1.132 |
-//!   | Fourier 4 on a square wave | repeating structure | 2,804 | **605** | 4.635 |
+//!   | fit | residual's character | rANS | deflate L6 | deflate L9 | ratio L6 | ratio L9 |
+//!   |-----|----------------------|------|------------|------------|----------|----------|
+//!   | Fourier 32 on two sinusoids | float rounding only | **1,946** | 2,288 | 2,282 | 0.851 | 0.853 |
+//!   | Fourier 2 on two sinusoids | float rounding only (**not** a miss) | **2,076** | 2,339 | 2,339 | 0.888 | 0.888 |
+//!   | Fourier 1 on two sinusoids | one dropped sinusoid (a real miss) | 7,967 | **7,945** | **7,945** | 1.003 | 1.003 |
+//!   | Fourier 32 on the same plus 1% noise | measurement noise | 9,297 | **8,252** | **8,252** | 1.127 | 1.127 |
+//!   | Polynomial 9 on two sinusoids | smooth misfit | 9,312 | **7,907** | **7,907** | 1.178 | 1.178 |
+//!   | Polynomial 3 on a sawtooth | repeating structure | 9,301 | **8,217** | **8,217** | 1.132 | 1.132 |
+//!   | Fourier 4 on a square wave | repeating structure | 2,804 | **605** | **605** | 4.635 | 4.635 |
 //!
-//!   ⇒ it is smaller in 2 of 6, and only where the residual is the rounding of
+//!   L6 is the level the one live consumer passes; L9 is deflate at its
+//!   strongest, so the comparison is not against a flattering middle. ⚠️ The
+//!   ratio is **robust to the level**: L9 changes one case by 6 bytes (0.26%),
+//!   five are byte-identical, and the count rANS wins does not move. Level
+//!   governs how hard deflate hunts for matches and a quantised residual has
+//!   few to find; the square wave's matches are long enough to be found at any
+//!   level, which is why its 605 B is identical. The `level` argument has no
+//!   meaning for this codec and that is measured, not assumed: rANS at 6 and at
+//!   9 agree on all 6 cases.
+//!
+//!   ⚠️ **Identical numbers in two rows are not a coincidence to pass over.**
+//!   The first version of this table had two rows equal to the byte, because
+//!   `analyze_signal`'s 0.999 energy threshold trimmed both the 32- and the
+//!   2-coefficient fits to the same two bins — the signal has only two non-zero
+//!   bins, so no truncation was happening and the row labelled as a miss was
+//!   not one. Measured again with trimming disabled. A parameter of the setup
+//!   had quietly made it a different experiment.
+//!
+//!   ⚠️ **The two rows rANS wins are the same regime measured twice.** Both
+//!   have `max|resid|` of 3.1e-7 and 4.0e-7, i.e. f32 rounding (eps 1.19e-7):
+//!   the signal has exactly two non-zero bins, so keeping two coefficients
+//!   keeps both and nothing is truncated. The first version of this table
+//!   labelled the 2-coefficient row a miss; it is not one. **Fourier 1 is the
+//!   real miss** — `max|resid|` 1.25e-1, exactly the dropped sinusoid's
+//!   amplitude — and there rANS loses.
+//!
+//!   ⇒ it is smaller in 2 of 7 rows but in only **one regime**, the rounding of
 //!   a near-exact fit. **Once the signal carries measurement noise, or the law
-//!   misses on structured data, deflate wins** — in the square-wave case by
-//!   4.6x, because the structure the law left behind is exactly what a match
-//!   finder is good at. The regimes a residual container is normally in are
-//!   therefore mostly ones this codec loses. Nothing here changes the default,
+//!   misses at all, deflate wins** — in the square-wave case by 4.6x, because
+//!   the structure the law left behind is exactly what a match finder is good
+//!   at. **No regime in which the law actually misses favours this codec.** The
+//!   regimes a residual container is normally in are therefore the ones it
+//!   loses. ⚠️ A label is a hypothesis; `max|resid|` is the measurement that
+//!   decides which regime a row is actually in. Nothing here changes the default,
 //!   and whether this codec should be reached for at all is a question for that
 //!   measurement rather than for its correctness, which is what the tests pin.
 //! - **Verification**: `tests/residual_ans_codec.rs` at the container level and
@@ -68,7 +105,7 @@
 //!
 //! # Layout
 //!
-//! `count: u32 LE` · rANS stream. The count is needed because an rANS stream is
+//! `count: u32 LE` · rANS stream (absent when the count is 0). The count is needed because an rANS stream is
 //! not self-terminating; the caller's `limit` is checked against it before a
 //! single byte is produced. The stream ends with the decoder's state back at
 //! exactly `L`, which [`decode`] verifies — a corrupt or truncated stream is
@@ -245,8 +282,17 @@ fn encode_traced(data: &[u8]) -> io::Result<(Vec<u8>, Vec<Step>)> {
 
     // Flush the state, then reverse the buffer: the decoder reads the state
     // first and the emitted bytes in the opposite order from their production.
-    let state = u32::try_from(x).map_err(|_| invalid("ans: final state outside 32 bits"))?;
-    rev.extend_from_slice(&state.to_le_bytes());
+    //
+    // ⚠️ An empty input carries no state at all. Writing one would be four
+    // bytes the decoder must then agree to ignore, and "ignore the tail" is
+    // exactly the hole that lets a corrupt empty payload decode as success —
+    // found by the independent Python decoder in
+    // `scripts/codec_bytes_reference.py`, which refused the four bytes this
+    // used to emit.
+    if !steps.is_empty() {
+        let state = u32::try_from(x).map_err(|_| invalid("ans: final state outside 32 bits"))?;
+        rev.extend_from_slice(&state.to_le_bytes());
+    }
     rev.reverse();
 
     let mut out = Vec::with_capacity(STATE_BYTES + rev.len());
@@ -271,6 +317,12 @@ fn decode_traced(payload: &[u8], limit: usize) -> io::Result<(Vec<u8>, Vec<Step>
         )));
     }
     if count == 0 {
+        if !stream.is_empty() {
+            return Err(invalid(format!(
+                "ans: empty payload carries {} trailing byte(s)",
+                stream.len()
+            )));
+        }
         return Ok((Vec::new(), Vec::new()));
     }
     if stream.len() < STATE_BYTES {
@@ -594,6 +646,23 @@ mod tests {
             by_terminal_check > 0,
             "no last-byte flip was caught by the terminal-state check: it has no teeth"
         );
+    }
+
+    /// An empty payload must carry nothing after its count.
+    ///
+    /// ⚠️ The first version emitted four state bytes here and the decoder
+    /// ignored them, so an empty payload with anything appended decoded as
+    /// success. The independent Python decoder refused those four bytes, which
+    /// is how it was found.
+    #[test]
+    fn an_empty_payload_rejects_anything_appended() {
+        let packed = encode(&[]).expect("encode empty");
+        assert_eq!(packed.len(), 4, "empty input must be the count alone");
+        assert!(decode(&packed, 0).expect("decode empty").is_empty());
+        let mut with_tail = packed.clone();
+        with_tail.extend_from_slice(&[0, 0, 0, 0]);
+        let err = decode(&with_tail, 0).expect_err("trailing bytes were accepted");
+        assert!(err.to_string().contains("trailing byte"), "{err}");
     }
 
     #[test]

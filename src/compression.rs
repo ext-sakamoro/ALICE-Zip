@@ -351,6 +351,18 @@ pub const LZMA_BYTES_ID: [u8; 32] = [
     0x3d, 0x6a, 0x3d, 0x28, 0x0f, 0xd5, 0x74, 0xdd, 0x68, 0x97, 0xdd, 0xd7, 0x15, 0x0d, 0x29, 0xbd,
 ];
 
+/// The identifier of the adaptive rANS encoder's bytes (see [`DEFLATE_BYTES_ID`])
+///
+/// ⚠️ The fold has **no level axis**: the coder's model adapts and the `level`
+/// argument has no meaning for it. That is gated, not assumed —
+/// `tests/codec_bytes_golden.rs` asserts that levels 6 and 9 give byte-identical
+/// output, so making the codec level-sensitive fails there rather than quietly
+/// changing what this identifier means.
+pub const ANS_BYTES_ID: [u8; 32] = [
+    0x2f, 0x18, 0x62, 0x32, 0x69, 0xb3, 0x39, 0xf2, 0x8d, 0x81, 0x84, 0x13, 0x52, 0x63, 0x48, 0xff,
+    0x9a, 0xdc, 0x62, 0xc1, 0xcc, 0xab, 0x91, 0x22, 0xe2, 0xa3, 0xdd, 0x5e, 0xca, 0xd8, 0x55, 0xfd,
+];
+
 /// The deflate levels of [`DEFLATE_BYTES_ID`] (each for zlib and for raw deflate)
 pub const CODEC_PROBE_LEVELS: [u32; 4] = [0, 1, 6, 9];
 
@@ -421,6 +433,34 @@ pub fn lzma_probe_outputs() -> io::Result<Vec<(String, Vec<u8>)>> {
         .collect()
 }
 
+/// The outputs folded into [`ANS_BYTES_ID`], in order, as `(ans/<probe>, compressed bytes)`
+///
+/// One output per probe input and no level axis (see [`ANS_BYTES_ID`]).
+///
+/// # Errors
+///
+/// The encoder's error
+pub fn ans_probe_outputs() -> io::Result<Vec<(String, Vec<u8>)>> {
+    codec_probe_inputs()
+        .into_iter()
+        .map(|(name, bytes)| {
+            Ok((
+                format!("ans/{name}"),
+                codec_compress(&bytes, ResidualCodec::Ans, 6)?,
+            ))
+        })
+        .collect()
+}
+
+/// [`ANS_BYTES_ID`] as this build's encoder computes it
+///
+/// # Errors
+///
+/// The encoder's error
+pub fn ans_bytes_id() -> io::Result<[u8; 32]> {
+    Ok(fold_codec_outputs(b"ans", &ans_probe_outputs()?))
+}
+
 /// Folds `(label, bytes)` outputs under `codec` into an identifier
 ///
 /// Every field is length-prefixed (`u64` big-endian), so moving bytes between labels and
@@ -463,7 +503,7 @@ pub fn lzma_bytes_id() -> io::Result<[u8; 32]> {
 pub enum CodecBytesError {
     /// The identifier this build computed differs from the recorded one
     Mismatch {
-        /// `"deflate"` or `"lzma"`
+        /// `"deflate"`, `"lzma"` or `"ans"`
         codec: &'static str,
         /// The recorded identifier
         expected: [u8; 32],
@@ -544,6 +584,7 @@ pub fn check_codec_bytes() -> Result<Vec<&'static str>, CodecBytesError> {
     {
         compared.extend([check_codec("lzma", LZMA_BYTES_ID, lzma_bytes_id())?]);
     }
+    compared.extend([check_codec("ans", ANS_BYTES_ID, ans_bytes_id())?]);
     Ok(compared)
 }
 

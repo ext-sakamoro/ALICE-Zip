@@ -10,12 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- `compression::ResidualCodec::Ans` (tag 2) — 残差の payload 用の適応 rANS entropy coder 外部依存を足さず crate 内の整数演算だけで実装した 直前の 1 byte を文脈とする order-1 の適応 model で、model は何も伝送しない (符号側と復号側が復号済みの byte だけから同じ確率を導く) `alice-det-math` の関数を新たに呼ばず、浮動小数も壁時計も乱数源も使わないので `law::SEMANTICS_ID` は動かない 既定の codec は `Deflate` のまま (`residual_codec_default()`)
-  - 設計上の制約を 2 つ実装に固定した: **(1)** 各文脈の counts は常に `TOTAL` = 2^15 ちょうどを保つ — rANS の再正規化の境界は `TOTAL` が状態空間を割り切る時しか正確でなく、割り切れない total では復号側だけが到達できる状態が生まれて途中で食い違う (実測: 388 byte の入力の 260 symbol 目で、符号側が出していない byte を復号側が要求した) **(2)** `TOTAL / 256` は減衰の shift より大きく取る — 小さいと全 count の減衰が 0 になり model が一切適応しない (実測: `TOTAL` = 4096 / shift 5 で 5,000 byte の定数列が 5,004 byte になった)
-  - entropy coder であって match finder ではないので、**圧縮できない入力では約 8% 増える** zlib level 6 との実測 (5,000 byte の人工の入力): 定数列 121 B 対 29 B、3 周期の繰り返し 562 B 対 30 B、**偏った alphabet 739 B 対 877 B** (order-1 が効く形)、一様雑音 5,413 B 対 5,011 B
-  - ⚠️⚠️ **実際の当てはめ後の残差では、多くの場合この codec の方が大きい** 製品の経路での実測 (`analyze_signal` / `SignalLaw::fit_polynomial` で当てはめ、残差を 16 bit に量子化、容器ごと比較、4,096 標本) rANS 対 deflate: Fourier 32 で 2 本の正弦波 **1,946 B 対 2,288 B** (比 0.851、残差は丸めだけ) / Fourier 2 で同じ信号 **2,076 B 対 2,339 B** (0.888) / Fourier 32 で同じ信号 + 1% の雑音 9,297 B 対 **8,252 B** (1.127) / 多項式 9 次で 2 本の正弦波 9,312 B 対 **7,907 B** (1.178) / 多項式 3 次で鋸歯 9,301 B 対 **8,217 B** (1.132) / Fourier 4 で方形波 2,804 B 対 **605 B** (4.635) ⇒ 6 件中 2 件でしか小さくならず、小さいのは**ほぼ厳密に当たった当てはめの丸めだけが残る形**に限る 信号に計測雑音が乗るか、法則が構造の残る形で外すと deflate が勝つ (方形波では 4.6 倍) 残差の容器が普通に置かれる領域は、むしろこの codec が負ける側にある 既定は変えておらず、この codec を使うべきかはこの比較で決める話で、正しさ (試験が固定している側) とは別
-  - 復号は stream が初期状態ちょうどに戻ることを確かめ、戻らなければ拒否する (壊れた stream に対してもっともらしい byte 列を返さない)
-  - 試験: `tests/residual_ans_codec.rs` (容器の層 5 本) と `src/ans.rs` の unit 試験 9 本 (符号側と復号側の確率表を別経路で取り出して 1 step ずつ突合 / 各文脈の総和が `TOTAL` ちょうど / 0 から 1,199 の全長を 2 形で往復 / 壊した stream の拒否)
+- `compression::ResidualCodec::Ans` (tag 2): 残差の payload 用の適応 rANS entropy coder 外部依存なし・crate 内の整数演算のみで、`law::SEMANTICS_ID` は動かない 既定は `Deflate` のまま
+- ⚠️⚠️ **`Ans` の実測の結論は「使わない」** 実際の当てはめ後の残差 5 領域のうち rANS が小さくなるのは「ほぼ厳密に当たった当てはめの丸めだけが残る」1 領域だけで、**法則が外す領域で勝つものは無く**、構造が残る形では **4.6 倍**負ける 圧縮できない入力では長さとともに増えて **約 +26%** (deflate は stored block に落ちて ±0%) ⇒ 既定は変えず、ALICE-DB / ALICE-Edge への配線もしない 領域ごとの表と導出は `src/ans.rs` の module doc
 
 ### Changed
 - 依存: sha2 を 0.11 に上げた (`LawIdHasher` の SHA-256、alice-sign と ed25519-dalek 3 が使う sha2 0.11 と 1 世代にそろえる) 公開 API と法則の識別子の bit は変わらない (`tests/law_id_v2.rs` は独立した Python の実装が出した `tests/data/law_id/v2_probes.txt` とそのまま一致し、識別子の 1 bit を反転すると `law_id_v2` と `law_ref_v2` の 3 本が失敗する) `libalice-enterprise` も sha2 0.11 と hkdf 0.13 に上げた
@@ -61,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - 放射グラデーションの中心が半画素ずれ、丸めが切り捨てで端の色に 1 段届かなかった 中心は `center` × 最後の添字、全 pattern の色は四捨五入 Python の `gradient_center` も同じ意味
 - Python: 実装の無い pattern を黙って埋めていた `ImageGenerator.generate` は `STRIPES` / `NOISE_GAUSSIAN` で、`AudioGenerator.generate` は `NOISE_PINK` / `SPEECH` / `MUSIC` / `UNKNOWN` で `ValueError`
 
+- ⚠️ **空の残差 payload に後続の byte を付けても復号が成功していた** (`ResidualCodec::Ans`、着地前に修正) 符号側は標本 0 件でも状態 4 byte を書き、復号側の `count == 0` の早期 return が **count の後ろを一切検査しなかった** ⇒ 壊れた空 payload が `Ok` で通る = 容器の形式として tail を受理する堅牢性の欠陥 直し: 空入力は count の 4 byte だけを書き、復号は後続があれば拒否する (試験 `an_empty_payload_rejects_anything_appended`) ⚠️ **見つけたのは `scripts/codec_bytes_reference.py` の独立した復号器** — 同じ形式を別の言語で書き直した第 2 実装で、**私自身の 14 本の試験は 1 件も捕まえていなかった** (同じ著者の第 2 実装なので zlib の行より弱い証拠だが、それでも実在の欠陥を見つけた この 2 つは両立する)
 ### Changed
 
 - **Breaking:** media の法則を libalice から core に移した (`alice_zip::media`、libalice は再公開し、WAV の書き出し `media::generate_to_wav` だけ libalice に置く) 9 本の golden (`tests/determinism_golden.rs`) を `SEMANTICS_ID` に畳む `ImageParams` に `center`、`ImageGenerator::generate_channels` を足す

@@ -342,6 +342,8 @@ fn fold_is_the_reference_fold() {
             b"deflate",
             vec![("x".into(), vec![0, 1]), ("y".into(), vec![0xff])],
         ),
+        // the `ans` codec label: a new codec name must fold to its own value
+        (b"ans", vec![("ans/empty".into(), vec![0, 0, 0, 0])]),
     ];
     let rows: Vec<String> = reference()
         .into_iter()
@@ -460,9 +462,9 @@ fn check_codec_bytes_passes_in_this_build_and_compares_every_codec() {
         Err(e) => panic!("{e}"),
     };
     let expected: &[&str] = if cfg!(feature = "lzma") {
-        &["deflate", "lzma"]
+        &["deflate", "lzma", "ans"]
     } else {
-        &["deflate"]
+        &["deflate", "ans"]
     };
     assert_eq!(compared, expected);
 }
@@ -492,5 +494,142 @@ mod lzma {
     #[test]
     fn lzma_id_is_the_recorded_value() {
         assert_eq!(hex(&lzma_bytes_id().unwrap()), hex(&LZMA_BYTES_ID));
+    }
+}
+
+/// The adaptive rANS encoder's recorded bytes.
+///
+/// ⚠️ **No level axis**: the model adapts and `level` has no meaning for this
+/// codec. That is gated here rather than assumed — see
+/// [`ans_output_is_identical_at_every_level`].
+mod ans {
+    use super::{assert_recorded, dump, hex};
+    use alice_zip::compression::{
+        ans_bytes_id, ans_probe_outputs, codec_probe_inputs, compress_residual_lossless_with,
+        decompress_residual_lossless_strict, fold_codec_outputs, ResidualCodec, ANS_BYTES_ID,
+        CODEC_PROBE_LEVELS,
+    };
+    use sha2::{Digest, Sha256};
+
+    const ANS_OUTPUTS: &[(&str, usize, &str)] = &[
+        (
+            "ans/empty",
+            4,
+            "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+        ),
+        (
+            "ans/one-byte",
+            9,
+            "0dc09fcc984341ea30dbba8ab1fcd48694e9896550a322005ada04b398c3c34a",
+        ),
+        (
+            "ans/english",
+            564,
+            "ebecb684ba114055156d22ed28fcac9032c778a7ee1be38eb9103823f61159eb",
+        ),
+        (
+            "ans/japanese",
+            514,
+            "7d016ae454a349245166869907d4f7c2bc746b6c89b779808f893e3791122fbd",
+        ),
+        (
+            "ans/ramp",
+            1056,
+            "964d7b5e446bb847bee69af6f807c4dde680e1003e0626029470628b36fd0b98",
+        ),
+        (
+            "ans/lcg-64k",
+            81770,
+            "6a29a30f4a38c4a370c174e1cf2a39b3c9b2dd8408677b2fe28e6b215f4a2155",
+        ),
+    ];
+
+    #[test]
+    fn ans_outputs_are_the_recorded_bytes() {
+        let outputs = ans_probe_outputs().expect("encode");
+        assert_eq!(outputs.len(), 6, "6 probes, no level axis");
+        assert_recorded(&outputs, ANS_OUTPUTS);
+        dump(&outputs);
+    }
+
+    /// The property the missing level axis rests on, asserted rather than
+    /// assumed: a change that made the codec level-sensitive would fail here
+    /// instead of quietly changing what [`ANS_BYTES_ID`] means.
+    #[test]
+    fn ans_output_is_identical_at_every_level() {
+        let mut compared = 0_usize;
+        for (name, bytes) in codec_probe_inputs() {
+            let floats: Vec<f32> = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_bits(u32::from_le_bytes(*c)))
+                .collect();
+            let base = compress_residual_lossless_with(&floats, ResidualCodec::Ans, 6)
+                .expect("ans at level 6");
+            for level in CODEC_PROBE_LEVELS {
+                let other = compress_residual_lossless_with(&floats, ResidualCodec::Ans, level)
+                    .expect("ans at another level");
+                assert_eq!(
+                    hex(&Sha256::digest(&other)),
+                    hex(&Sha256::digest(&base)),
+                    "{name}: level {level} changed the bytes (the fold has no level axis)"
+                );
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 6 * 4, "compared {compared} (probe, level) pairs");
+    }
+
+    #[test]
+    fn ans_id_is_the_recorded_value() {
+        assert_eq!(
+            hex(&ans_bytes_id().expect("id")),
+            hex(&ANS_BYTES_ID),
+            "the recorded ans identifier is not what this build computes"
+        );
+    }
+
+    /// Every recorded output must matter: dropping one, or changing a byte of
+    /// one, must move the identifier.
+    #[test]
+    fn every_ans_output_moves_the_id() {
+        let outputs = ans_probe_outputs().expect("encode");
+        let base = fold_codec_outputs(b"ans", &outputs);
+        let mut moved = 0_usize;
+        for i in 0..outputs.len() {
+            let mut without = outputs.clone();
+            without.remove(i);
+            assert_ne!(fold_codec_outputs(b"ans", &without), base, "dropping {i}");
+            let mut changed = outputs.clone();
+            changed[i].1.push(0);
+            assert_ne!(fold_codec_outputs(b"ans", &changed), base, "changing {i}");
+            moved += 2;
+        }
+        assert_eq!(moved, outputs.len() * 2, "{moved} perturbations compared");
+    }
+
+    /// The recorded bytes must still be a stream a decoder reads back.
+    #[test]
+    fn ans_outputs_decode_to_their_inputs() {
+        let mut compared = 0_usize;
+        for (name, bytes) in codec_probe_inputs() {
+            let floats: Vec<f32> = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_bits(u32::from_le_bytes(*c)))
+                .collect();
+            let packed = compress_residual_lossless_with(&floats, ResidualCodec::Ans, 6)
+                .expect("ans container");
+            let back =
+                decompress_residual_lossless_strict(&packed, floats.len()).expect("round trip");
+            assert_eq!(back.len(), floats.len(), "{name}: sample count changed");
+            for (a, b) in floats.iter().zip(back.iter()) {
+                assert_eq!(a.to_bits(), b.to_bits(), "{name}: bits changed");
+            }
+            compared += floats.len();
+        }
+        assert!(compared > 0, "compared 0 samples");
     }
 }
