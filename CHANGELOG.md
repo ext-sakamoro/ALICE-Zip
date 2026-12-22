@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `compression::ResidualCodec::Ans` (tag 2) — 残差の payload 用の適応 rANS entropy coder 外部依存を足さず crate 内の整数演算だけで実装した 直前の 1 byte を文脈とする order-1 の適応 model で、model は何も伝送しない (符号側と復号側が復号済みの byte だけから同じ確率を導く) `alice-det-math` の関数を新たに呼ばず、浮動小数も壁時計も乱数源も使わないので `law::SEMANTICS_ID` は動かない 既定の codec は `Deflate` のまま (`residual_codec_default()`)
+  - 設計上の制約を 2 つ実装に固定した: **(1)** 各文脈の counts は常に `TOTAL` = 2^15 ちょうどを保つ — rANS の再正規化の境界は `TOTAL` が状態空間を割り切る時しか正確でなく、割り切れない total では復号側だけが到達できる状態が生まれて途中で食い違う (実測: 388 byte の入力の 260 symbol 目で、符号側が出していない byte を復号側が要求した) **(2)** `TOTAL / 256` は減衰の shift より大きく取る — 小さいと全 count の減衰が 0 になり model が一切適応しない (実測: `TOTAL` = 4096 / shift 5 で 5,000 byte の定数列が 5,004 byte になった)
+  - entropy coder であって match finder ではないので、**圧縮できない入力では約 8% 増える** zlib level 6 との実測 (5,000 byte): 定数列 121 B 対 29 B、3 周期の繰り返し 562 B 対 30 B、**偏った alphabet 739 B 対 877 B** (order-1 が効く形)、一様雑音 5,413 B 対 5,011 B 既定を切り替えるかは実際の残差での比較の後に決める
+  - 復号は stream が初期状態ちょうどに戻ることを確かめ、戻らなければ拒否する (壊れた stream に対してもっともらしい byte 列を返さない)
+  - 試験: `tests/residual_ans_codec.rs` (容器の層 5 本) と `src/ans.rs` の unit 試験 9 本 (符号側と復号側の確率表を別経路で取り出して 1 step ずつ突合 / 各文脈の総和が `TOTAL` ちょうど / 0 から 1,199 の全長を 2 形で往復 / 壊した stream の拒否)
+
 ### Changed
 - 依存: sha2 を 0.11 に上げた (`LawIdHasher` の SHA-256、alice-sign と ed25519-dalek 3 が使う sha2 0.11 と 1 世代にそろえる) 公開 API と法則の識別子の bit は変わらない (`tests/law_id_v2.rs` は独立した Python の実装が出した `tests/data/law_id/v2_probes.txt` とそのまま一致し、識別子の 1 bit を反転すると `law_id_v2` と `law_ref_v2` の 3 本が失敗する) `libalice-enterprise` も sha2 0.11 と hkdf 0.13 に上げた
 - **MSRV を 1.87 から 1.88 に上げた** (sha2 0.11 が rust-version 1.88 を宣言する) `Cargo.toml` / `libalice` / `compat/v0_10_reader` の `rust-version` と CI の `msrv` job を同時に変えた

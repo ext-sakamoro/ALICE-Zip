@@ -60,6 +60,10 @@
 
 extern crate alloc;
 
+/// Adaptive rANS coder behind [`compression::ResidualCodec::Ans`] (private: the
+/// container selects it by tag, callers never name the coder directly)
+#[cfg(feature = "std")]
+mod ans;
 pub mod bpe;
 #[cfg(feature = "std")]
 pub mod compression;

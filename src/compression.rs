@@ -10,7 +10,7 @@
 //! # Residual container formats
 //!
 //! All multi-byte fields are **little-endian**. `codec` is
-//! [`ResidualCodec`]'s tag (0 = deflate, 1 = LZMA) and is recorded in the
+//! [`ResidualCodec`]'s tag (0 = deflate, 1 = LZMA, 2 = adaptive rANS) and is recorded in the
 //! container, so a reader never has to guess which compressor produced the
 //! payload and the default can change without orphaning what is on disk.
 //!
@@ -594,16 +594,28 @@ pub enum ResidualCodec {
     Deflate,
     /// LZMA via `lzma-rs` (`lzma` feature) — legacy, see the type's note
     Lzma,
+    /// Adaptive rANS, in-crate and integer-only (no extra dependency)
+    ///
+    /// An order-1 entropy coder: it models each byte on the one before it and
+    /// adapts as it goes, so nothing about the model is transmitted. It is not
+    /// a match finder, so it is expected to win where the residual's byte
+    /// distribution is skewed and to **lose on incompressible input**, where it
+    /// can emit slightly more than it was given. Measurement against
+    /// [`Self::Deflate`] on real residuals is what decides where it belongs;
+    /// the default is unchanged until that comparison exists.
+    Ans,
 }
 
 impl ResidualCodec {
     const DEFLATE_TAG: u8 = 0;
     const LZMA_TAG: u8 = 1;
+    const ANS_TAG: u8 = 2;
 
     const fn tag(self) -> u8 {
         match self {
             Self::Deflate => Self::DEFLATE_TAG,
             Self::Lzma => Self::LZMA_TAG,
+            Self::Ans => Self::ANS_TAG,
         }
     }
 
@@ -611,6 +623,7 @@ impl ResidualCodec {
         match tag {
             Self::DEFLATE_TAG => Ok(Self::Deflate),
             Self::LZMA_TAG => Ok(Self::Lzma),
+            Self::ANS_TAG => Ok(Self::Ans),
             other => Err(invalid(format!(
                 "unknown residual codec tag {other} (this container was written \
                  by a newer version of alice-zip)"
@@ -834,6 +847,8 @@ fn codec_compress(payload: &[u8], codec: ResidualCodec, level: u32) -> io::Resul
         ResidualCodec::Lzma => Err(invalid(
             "this container needs the `lzma` feature (payload is an LZMA stream)",
         )),
+        // `level` has no meaning here: the model adapts, there is nothing to tune
+        ResidualCodec::Ans => crate::ans::encode(payload),
     }
 }
 
@@ -847,6 +862,7 @@ fn codec_decompress(payload: &[u8], codec: ResidualCodec, limit: usize) -> io::R
         ResidualCodec::Lzma => Err(invalid(
             "this container needs the `lzma` feature (payload is an LZMA stream)",
         )),
+        ResidualCodec::Ans => crate::ans::decode(payload, limit),
     }
 }
 
