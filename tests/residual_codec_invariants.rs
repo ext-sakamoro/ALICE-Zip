@@ -13,6 +13,11 @@
 //!   `_xor` にはこの隙が無い
 //! - 本 file が主張するのは **codec 層だけ** test 名にも `codec_layer` と書く
 
+// `compression` は `std` feature 配下なので、この file 全体を同じ feature で gate する
+// (`tests/analytic_oracle.rs:14` と同じ作法 既定 build では true なので「走らない test」には
+//  ならない ⚠️ 決して真にならない `cfg(any())` とは別物)
+#![cfg(feature = "std")]
+
 use alice_zip::compression::{
     compress_residual_lossless_with, compress_residual_quantized_with, compress_residual_xor_with,
     decompress_residual_lossless_strict, decompress_residual_quantized_strict,
