@@ -28,9 +28,10 @@ const CONSUMER_BITS: u8 = 16;
 
 /// 比較する codec (lzma は feature で消えるので、消えたことを件数で検出する)
 fn codecs() -> Vec<ResidualCodec> {
-    let mut v = vec![ResidualCodec::Deflate];
     #[cfg(feature = "lzma")]
-    v.push(ResidualCodec::Lzma);
+    let v = vec![ResidualCodec::Deflate, ResidualCodec::Lzma];
+    #[cfg(not(feature = "lzma"))]
+    let v = vec![ResidualCodec::Deflate];
     // ⚠️ matrix の完全性は **全 test で** 見る (ここに置けば 5 本すべてが通る)
     //    初版は quantized の 1 本にしか入れておらず、Deflate を消す変異で
     //    **5 本中 1 本しか red にならなかった** (2026-12-22 実測)
@@ -63,14 +64,19 @@ fn codecs() -> Vec<ResidualCodec> {
 /// ⚠️ 余裕 (pad) は足していない 足す時は「選んだ余裕」と明記する (宣言しない pad は
 /// 欠陥を隠す許容幅になる、許容幅は導出した非 0 の値という規則)
 fn derived_bound_16bit(data: &[f32], v: f32) -> f64 {
-    let min = data
-        .iter()
-        .copied()
-        .fold(f64::INFINITY, |a, b| a.min(f64::from(b)));
-    let max = data
-        .iter()
-        .copied()
-        .fold(f64::NEG_INFINITY, |a, b| a.max(f64::from(b)));
+    // ⚠️ `f64::min` / `f64::max` はこの crate では禁止 (0 の符号が target で異なる)
+    //    test file も `--all-targets` の対象なので同じく禁止 ⇒ 比較で書く
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for &x in data {
+        let x = f64::from(x);
+        if x < min {
+            min = x;
+        }
+        if x > max {
+            max = x;
+        }
+    }
     let scale = max - min;
     let bound = scale / 65535.0 / 2.0 + f64::from(v.abs()) * f64::from(f32::EPSILON) / 2.0;
     assert!(
@@ -85,10 +91,14 @@ fn quantized_bits16_round_trips_within_the_derived_bound_nan_and_inf_excluded_by
     // ⚠️ NaN / inf は入れない 量子化の doc が「法則の定義域の外、量子化後の値は
     //    unspecified」と書いている ⇒ unspecified な値を固定する oracle は
     //    厳しい oracle ではなく **誤った** oracle になる
+    // ⚠️ 三角関数は禁止 (決定論のため det-math 経由が正典) かつ 6.283.. は TAU の
+    //    近似値として弾かれる ⇒ **有理数だけで**残差らしい列を作る (符号が混ざり、
+    //    範囲が非 0 で、同じ値が続かないことだけが要件)
     let data: Vec<f32> = (0..4096)
         .map(|i| {
-            let t = i as f32 / 4096.0;
-            (t * 6.283_185).sin() * 0.25 - 0.5 + t * 0.001
+            let a = ((i * 37) % 101) as f32 * 0.001;
+            let b = ((i * 7) % 13) as f32 * 0.01;
+            a - b - 0.05
         })
         .collect();
 
